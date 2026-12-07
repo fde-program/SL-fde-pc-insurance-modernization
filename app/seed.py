@@ -459,7 +459,7 @@ def seed_database(path: Path, *, force: bool = False) -> None:
                 backfilled_legacy,
                 unbackfilled,
                 "Paused when the DMS export licence lapsed. Migrated evidence without a "
-                "checksum keeps sha256 = '' until the backfill resumes; see JVM-202.",
+                "checksum keeps sha256 = '' until the backfill resumes.",
             ),
         )
         extract_path = FIXTURES_DIR / "polaris" / "extract_0042.psv"
