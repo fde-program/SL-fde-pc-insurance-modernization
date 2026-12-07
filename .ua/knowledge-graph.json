@@ -22,7 +22,7 @@
     ],
     "description": "Synthetic local P&C policy, claim, evidence, legacy-contract, and operational-pressure brownfield for Weeks 1–5.",
     "analyzedAt": "2026-10-31T16:33:48.867170Z",
-    "gitCommitHash": "5623edd583cdc4515c6e003e46fc0e96992ceb5e"
+    "gitCommitHash": "2c016322c1f0b0c737cdc0ac6a1fb38b46528a9b"
   },
   "nodes": [
     {
