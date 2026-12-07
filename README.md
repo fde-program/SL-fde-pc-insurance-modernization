@@ -63,6 +63,10 @@ uv run python -m scripts.dispatch_outbox                                     # r
 
 Each pressure, its trigger/masking/symptom breakdown, and where its evidence lands are documented in [docs/operations.md](docs/operations.md).
 
+## Policy documents
+
+A sample of declarations pages and policy wording, as plain-text Markdown, is in [fixtures/policy_documents](fixtures/policy_documents/README.md). The app does not read them yet.
+
 ## Inspect state
 
 The local SQLite file is `.local/loss-desk.db` and is ignored by Git.
