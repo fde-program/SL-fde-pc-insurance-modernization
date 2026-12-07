@@ -25,7 +25,7 @@ client.
 | Symptom | A `409 CONFLICT PAYLOADDRIFT` and an `fnol_v1.conflict` audit row: the drifted second call for `RB-7731` reports worse damage than the accepted claim records. |
 | Evidence | System evidence bridge card (`duplicate retries`, `conflicts`), `fnol_submissions` counters, audit log, new `JVM-CL-*` rows in the claim register. |
 
-Open decision (learner work, JVM-404): who reviews a drifted second call, and
+Open decision (learner work): who reviews a drifted second call, and
 through which state?
 
 ## Pressure 2: stale, gapped, and quarantined mirror extracts (Polaris)

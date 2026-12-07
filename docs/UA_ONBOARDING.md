@@ -64,7 +64,7 @@ The committed Understand Anything graph organizes 97 analyzed first-party files 
 
 ### 5. Modernization seams and learner requests
 
-`app/modernization/contracts.py` defines provider-neutral Weeks 1–5 interfaces. `local_baseline.py` contains honest deterministic substitutes. `training/change_requests.json`, stakeholder threads, and retrieval cases connect each learner request to existing workflows and observable acceptance evidence.
+`app/modernization/contracts.py` defines provider-neutral Weeks 1–5 interfaces. `local_baseline.py` contains honest deterministic substitutes. `training/change_requests.json` holds the client's asks in her words, with stakeholder threads and retrieval cases beside them. Working out which workflows an ask touches, and what would prove it done, is the engineer's job.
 
 ### 6. Operations and scenario tooling
 
@@ -128,7 +128,7 @@ Open **System Evidence** as Theo Martin between commands. The local file ledger 
 3. **Complete one user journey:** policy → first notice → evidence → human decision.
 4. **Compare old and current records:** `JVM-CL-250871`, `JVM-CL-250902`, and `JVM-CL-260014`.
 5. **Reproduce one pressure:** use `docs/operations.md`; identify trigger, mask, symptom, and recovery before proposing architecture.
-6. **Locate learner work:** compare `training/change_requests.json` with `app/modernization/` and the honest limits in `docs/architecture.md`.
+6. **Locate learner work:** read the client's ask in `training/change_requests.json`, then find where it lands in `app/modernization/` and the honest limits in `docs/architecture.md`.
 7. **Run executable contracts:** lint, format, tests, docs checks, and the focused suite for the boundary you will change.
 8. **Make one bounded change:** add a failing acceptance test, change the owning seam, preserve human authority and legacy compatibility, update the documented limits, and refresh the graph/diagrams if architecture meaning changed.
 9. **Validate handoff impact:** if evidence or decisions changed, regenerate the payments projection digests and report its exact hash to the consumer owner.

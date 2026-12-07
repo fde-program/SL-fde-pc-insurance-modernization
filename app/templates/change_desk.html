@@ -1,14 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
-<header class="page-head"><h1>Modernization change desk</h1><p>Five unsolved requests map to the solo curriculum. They describe work; they do not contain hidden solutions or grades.</p></header>
-<section class="change-stack" aria-label="Learner change requests">
+<header class="page-head"><h1>Modernization change desk</h1><p>What Juniper Vale has asked for so far, in the client's words. Turning an ask into tickets, user stories and acceptance criteria is your job. Later asks arrive from the client lead on the FDE program site.</p></header>
+<section class="change-stack" aria-label="Client asks">
   {% for item in change_requests %}
-  <article class="change-request" id="{{ item.id }}">
-    <header><div><a href="#{{ item.id }}">{{ item.id }}</a><h2>{{ item.title }}</h2></div><span class="week-marker">Week {{ item.week }}</span></header>
-    <p>{{ item.request }}</p>
-    <dl class="change-facts"><div><dt>Business pressure</dt><dd>{{ item.business_pressure }}</dd></div><div><dt>Inherited constraint</dt><dd>{{ item.inherited_constraint }}</dd></div><div><dt>Service seam</dt><dd><code>{{ item.service_seam }}</code></dd></div><div><dt>Local evidence</dt><dd>{{ item.local_evidence }}</dd></div></dl>
-    <details><summary>Acceptance boundaries</summary><ul>{% for boundary in item.acceptance_boundaries %}<li>{{ boundary }}</li>{% endfor %}</ul></details>
-    <details><summary>Formative coaching prompts</summary><ul>{% for prompt in item.coaching_prompts %}<li>{{ prompt }}</li>{% endfor %}</ul></details>
+  <article class="change-request" id="week-{{ item.week }}">
+    <header><div><a href="#week-{{ item.week }}">{{ item.id }}</a><h2>{{ item.title }}</h2></div><span class="week-marker">Week {{ item.week }}</span></header>
+    <p><strong>{{ item.from }}</strong></p>
+    <blockquote><p>{{ item.request }}</p></blockquote>
   </article>
   {% endfor %}
 </section>

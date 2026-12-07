@@ -15,7 +15,7 @@ A fork does not copy the starter repository's branch rules, so add them once bef
 
 ## Run locally
 
-Requirements: Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). Docker, Node, cloud credentials, model credentials, email, and global installs are not required. The app and its tests run without a model key; a short-lived Amazon Bedrock key in an environment variable is needed only to try a live summary path (JVM-101).
+Requirements: Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). Docker, Node, cloud credentials, model credentials, email, and global installs are not required. The app and its tests run without a model key; a short-lived Amazon Bedrock key in an environment variable is needed only to try a live summary path.
 
 ```bash
 uv sync --locked --group dev
