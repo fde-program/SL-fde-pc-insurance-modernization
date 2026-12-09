@@ -32,8 +32,10 @@ The same `submissionId` was already accepted with different content. The origina
 
 The basic summary (not AI) is showing. The page is safe to use; every line still cites its record. Find the claim's line on the `app.claim_summary` logger:
 
-- `model=extractive-v1 fallback=True`: the model was not reached. Check that `AWS_BEARER_TOKEN_BEDROCK` is set in the environment that started the app (restart after setting it), that `AWS_REGION` is a Bedrock region (default `us-east-1`), that the key has not expired and may call `us.amazon.nova-lite-v1:0`, and that the network allows HTTPS to `bedrock-runtime.<region>.amazonaws.com` within about 8 seconds.
-- `model=us.amazon.nova-lite-v1:0 fallback=True`: the model answered but the output checks rejected it: no line cited an evidence number on the claim, it recommended a decision or payment, or it stated an amount the cited note does not hold. This is the checks doing their job.
+- `reason=no_key`, `timeout`, `http_error`, `empty` or `error`: the model was not reached or gave nothing usable. Check that `AWS_BEARER_TOKEN_BEDROCK` is set in the environment that started the app (restart after setting it), that `AWS_REGION` is a Bedrock region (default `us-east-1`), that the key has not expired and may call `us.amazon.nova-lite-v1:0`, and that the network allows HTTPS to `bedrock-runtime.<region>.amazonaws.com` within about 8 seconds.
+- `reason=uncited`, `recommendation` or `unsupported_amount`: the model answered (the line shows its cost) but the output checks rejected it: no line cited a record on the claim, it recommended a decision or payment, or it stated an amount the cited source does not hold. This is the checks doing their job. The same reasons appear on the `app.claim_question` line when "AI answer unavailable" shows under a question.
+
+Reason codes are listed in `docs/operations.md`.
 
 Never paste the key into an issue, a log, or a chat while debugging; check only whether it is set.
 

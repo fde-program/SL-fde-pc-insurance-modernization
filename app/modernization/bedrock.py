@@ -31,7 +31,14 @@ Opener = Callable[..., Any]
 
 
 class BedrockUnavailable(RuntimeError):
-    """The model could not answer. The message never carries the key or response body."""
+    """The model could not answer. The message never carries the key or response body.
+
+    ``reason`` is a short code safe to log: no_key, http_error, timeout, empty or error.
+    """
+
+    def __init__(self, message: str, *, reason: str = "error") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 def bedrock_key_present() -> bool:
@@ -76,7 +83,7 @@ class BedrockConverseGateway:
     def complete(self, request: ModelRequest) -> ModelResult:
         key = os.environ.get(KEY_ENV, "").strip()
         if not key:
-            raise BedrockUnavailable("No Bedrock key is configured.")
+            raise BedrockUnavailable("No Bedrock key is configured.", reason="no_key")
         http_request = urllib.request.Request(  # noqa: S310 - fixed https endpoint
             self.endpoint,
             data=self._body(request),
@@ -91,9 +98,18 @@ class BedrockConverseGateway:
             with self._opener(http_request, timeout=self.timeout_seconds) as response:
                 raw = response.read()
         except urllib.error.HTTPError as exc:
-            raise BedrockUnavailable(f"Bedrock returned HTTP {exc.code}.") from None
-        except (TimeoutError, urllib.error.URLError, OSError):
-            raise BedrockUnavailable("Bedrock could not be reached in time.") from None
+            raise BedrockUnavailable(
+                f"Bedrock returned HTTP {exc.code}.", reason="http_error"
+            ) from None
+        except (TimeoutError, urllib.error.URLError, OSError) as exc:
+            # urllib wraps a connect timeout in URLError; anything else is a network failure.
+            timed_out = isinstance(exc, TimeoutError) or isinstance(
+                getattr(exc, "reason", None), TimeoutError
+            )
+            raise BedrockUnavailable(
+                "Bedrock could not be reached in time.",
+                reason="timeout" if timed_out else "http_error",
+            ) from None
         try:
             data = json.loads(raw)
             text = "".join(
@@ -103,9 +119,11 @@ class BedrockConverseGateway:
             input_tokens = int(usage.get("inputTokens", 0))
             output_tokens = int(usage.get("outputTokens", 0))
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise BedrockUnavailable("Bedrock returned an unreadable answer.") from None
+            raise BedrockUnavailable(
+                "Bedrock returned an unreadable answer.", reason="error"
+            ) from None
         if not text:
-            raise BedrockUnavailable("Bedrock returned an empty answer.")
+            raise BedrockUnavailable("Bedrock returned an empty answer.", reason="empty")
         return ModelResult(
             provider="amazon-bedrock",
             model=self.model_id,

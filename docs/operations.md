@@ -85,8 +85,38 @@ the page shows "AI summary unavailable. Showing the basic summary (not AI)."
 Each summary writes one log line on the `app.claim_summary` logger:
 
 ```text
-claim_summary claim=JVM-CL-260014 model=us.amazon.nova-lite-v1:0 cost_usd=0.000108 fallback=False
+claim_summary claim=JVM-CL-260014 model=us.amazon.nova-lite-v1:0 cost_usd=0.000108 fallback=False reason=none
 ```
+
+Each "Ask about this claim" question writes one line on the `app.claim_question`
+logger, never including the question or the answer. Without a key it reads:
+
+```text
+claim_question claim=JVM-CL-260014 model=keyword-retriever cost_usd=0.000000 fallback=True reason=no_key
+```
+
+With a key, `model` is the Bedrock model and `cost_usd` the estimated cost, as above.
+
+`reason` says why the fallback ran, as a short code and never the answer text:
+
+| Reason | Meaning |
+| --- | --- |
+| `none` | The model's answer passed the checks and is shown. |
+| `no_key` | No Bedrock key was set when the app started (or it has since been removed). |
+| `timeout` | Bedrock did not answer within about 8 seconds. |
+| `http_error` | Bedrock refused the call (for example HTTP 403 for an expired key) or could not be reached. |
+| `empty` | Bedrock answered with no text. |
+| `uncited` | The answer had no line citing a record on this claim. |
+| `recommendation` | The answer recommended approving, denying or paying. |
+| `unsupported_amount` | The answer stated an amount its cited source does not hold, or a figure for coverage that was not migrated. |
+| `no_evidence` | Summary only: the claim has no evidence, so no model was called. |
+| `error` | Anything else, such as an unreadable response. |
+
+A non-zero `cost_usd` with `fallback=True` means Bedrock answered and was paid for, and the output checks rejected the answer; `reason` says which check.
+
+Both loggers print at INFO when the app is started with `uv run python run.py`.
+A question re-renders the claim page, so it also rebuilds the summary: two model
+calls per question until summaries are cached.
 
 Cost is estimated from the token counts Bedrock returns, using the per-1,000-token
 prices in `app/modernization/bedrock.py`. Confirm those against the current

@@ -53,6 +53,8 @@ class ClaimSummary:
     model: str
     estimated_cost_usd: float
     fallback_used: bool
+    # Short loggable code for why the fallback ran; "none" when it did not.
+    fallback_reason: str = "none"
 
 
 @dataclass(frozen=True, slots=True)

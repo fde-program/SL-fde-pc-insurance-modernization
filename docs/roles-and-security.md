@@ -21,7 +21,17 @@ Every role that can read a claim sees its three-part summary: what the evidence 
 - **What a model receives:** the claim number, loss type, incident date, status, reported account, and each evidence note's number, status, category, title and text. The policyholder's name and address, the claim location, the legacy case reference and the decision reason are never sent. Any `AS400-*` reference, exact name or address inside free text is masked before sending, and leading migration tags are stripped.
 - **What is shown:** a model line is kept only if it cites exactly one evidence number on this claim. Coverage lines are built from `app/legacy/coverage.py`, never by a model, and an unmigrated generation-1 limit reads as a records gap with no number. Every line links to its evidence note, the coverage snapshot, or the evidence register.
 - **Human authority (ADR 0002):** an answer that recommends approving, denying or paying, or that states a dollar amount not held by the note it cites, is rejected whole and the labeled basic summary is shown. A factual status such as "this claim was denied" is allowed. The summary cannot submit any form.
-- **Logs:** one line per summary with the claim number, model, cost and whether the fallback was used. Nothing else, including errors and model text, is logged.
+- **Logs:** one line per summary with the claim number, model, cost, whether the fallback was used, and a short reason code such as `timeout` or `uncited`. Nothing else, including error messages and model text, is logged.
+
+## Ask about this claim
+
+Every role that can read a claim can ask one question of up to 300 characters in the box under the summary (`app/modernization/claim_question.py`).
+
+- **Form:** a POST protected by the actor-bound CSRF token like every other form and checked for `view_claim` on the server. The answer is rendered on the page itself, not via a redirect, so the question never appears in a URL or the access log. Nothing is written to the database or the audit log, because nothing changes.
+- **What a model receives:** the same redacted claim text as the summary, the coverage snapshot as worded by `app/legacy/coverage.py` (an unmigrated limit reads as "not migrated", with no number), and the question, redacted the same way.
+- **What is shown:** each line must cite at least one source, an evidence number on this claim or `[COVERAGE]` for the coverage snapshot. Because a question often draws on several notes, a line may cite more than one, anywhere in the line. A line that cites or names a note not on this claim is dropped. The summary's checks apply: any recommendation to approve, deny or pay, or any amount that none of the line's cited sources holds, rejects the whole answer. On a claim with an unmigrated limit or deductible, any figure next to "limit", "deductible" or "coverage" also rejects it.
+- **Fallback:** with no key, an error, a timeout or a rejected answer, the page shows "AI answer unavailable. Showing matching evidence notes (not AI)." and the keyword matches from `KeywordEvidenceRetriever`. Those excerpts are the same text the evidence register shows on the page, minus the leading migration tag.
+- **Logs:** one line per question on `app.claim_question` with the claim number, model, cost, whether the fallback was used, and a short reason code (`docs/operations.md`). The question and answer are never logged.
 - **The key:** `AWS_BEARER_TOKEN_BEDROCK` is read from the environment at call time, sent only as the `Authorization` header to the Bedrock endpoint, and never stored in settings, logged, put in an error message, committed, or pasted into chat.
 
 ## Local session model

@@ -1,4 +1,4 @@
-"""run.py's log config shows the claim summary line at INFO, and only that line.
+"""run.py's log config shows the claim summary and question lines at INFO, and only those.
 
 Runs in a subprocess so applying the log config cannot disturb pytest's caplog.
 """
@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = """
 import logging, logging.config
 import run
+from app.modernization.claim_question import ClaimAnswer, log_answer
 from app.modernization.claim_summary import log_summary
 from app.modernization.contracts import ClaimSummary
 
@@ -19,12 +20,16 @@ logging.config.dictConfig(run.log_config())
 logging.getLogger("app.other").info("other app logger stays quiet")
 log_summary(ClaimSummary(
     claim_number="JVM-CL-000001", about=(), coverage=(), gaps=(),
-    model="extractive-v1", estimated_cost_usd=0.0, fallback_used=True,
+    model="extractive-v1", estimated_cost_usd=0.0, fallback_used=True, fallback_reason="no_key",
+))
+log_answer(ClaimAnswer(
+    claim_number="JVM-CL-000001", lines=(), matches=(),
+    model="keyword-retriever", estimated_cost_usd=0.0, fallback_used=True, fallback_reason="no_key",
 ))
 """
 
 
-def test_run_config_prints_only_the_summary_line_at_info():
+def test_run_config_prints_only_the_summary_and_question_lines_at_info():
     result = subprocess.run(  # noqa: S603 - fixed interpreter and script
         [sys.executable, "-c", SCRIPT],
         cwd=ROOT,
@@ -35,8 +40,13 @@ def test_run_config_prints_only_the_summary_line_at_info():
     )
     output = result.stdout + result.stderr
     lines = [line for line in output.splitlines() if line.strip()]
-    assert len(lines) == 1, output
-    assert lines[0].startswith("INFO:")
+    assert len(lines) == 2, output
+    assert all(line.startswith("INFO:") for line in lines)
     assert lines[0].endswith(
         "claim_summary claim=JVM-CL-000001 model=extractive-v1 cost_usd=0.000000 fallback=True"
+        " reason=no_key"
+    )
+    assert lines[1].endswith(
+        "claim_question claim=JVM-CL-000001 model=keyword-retriever cost_usd=0.000000 fallback=True"
+        " reason=no_key"
     )

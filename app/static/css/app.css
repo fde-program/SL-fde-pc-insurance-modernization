@@ -280,6 +280,10 @@ html.js [data-disclosure-panel]:not(.is-open) { display: none; }
 .summary-part ul { display: grid; gap: var(--space-xs); margin: 0; padding-left: var(--space-lg); }
 .summary-cite { font-family: var(--font-code); font-size: var(--text-sm); white-space: nowrap; }
 .summary-empty { color: var(--color-ink-2); }
+.claim-question { margin-top: var(--space-2xl); }
+.claim-question form { display: grid; gap: var(--space-sm); max-width: 48rem; }
+.question-answer { margin-top: var(--space-lg); padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); }
+.question-answer ul { display: grid; gap: var(--space-xs); margin: 0; padding-left: var(--space-lg); }
 .evidence-ledger { display: grid; border-top: 1px solid var(--color-ink); }
 .evidence-entry { padding: var(--space-xl) 0; border-bottom: 1px solid var(--color-rule); }
 .evidence-entry > header { display: flex; align-items: start; justify-content: space-between; gap: var(--space-lg); }
