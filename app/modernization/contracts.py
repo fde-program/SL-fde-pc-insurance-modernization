@@ -30,6 +30,30 @@ class ModelGateway(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class SummaryLine:
+    """One summary statement and the on-page record it cites.
+
+    ``source_id`` is the page anchor of the cited record: an evidence number such as
+    ``JVM-EV-260041``, or a fixed anchor for the coverage snapshot or evidence register.
+    """
+
+    text: str
+    source_id: str
+    source_label: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimSummary:
+    claim_number: str
+    about: tuple[SummaryLine, ...]
+    coverage: tuple[SummaryLine, ...]
+    gaps: tuple[SummaryLine, ...]
+    model: str
+    estimated_cost_usd: float
+    fallback_used: bool
+
+
+@dataclass(frozen=True, slots=True)
 class RetrievalHit:
     evidence_number: str
     title: str

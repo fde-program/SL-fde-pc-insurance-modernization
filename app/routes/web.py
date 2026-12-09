@@ -15,6 +15,7 @@ from app.auth import (
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
+from app.modernization.claim_summary import FALLBACK_BANNER, build_claim_summary
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -177,6 +178,10 @@ def claim_detail(request: Request, claim_number: str):
         claim["policy_status"] != "ACTIVE"
         or json.loads(claim["policy_coverage_json"]) != claim["coverage_snapshot"]
     )
+    try:
+        claim_summary = build_claim_summary(claim, snapshot_view, request.app.state.model_gateway)
+    except Exception:  # The summary is advisory; the claim page must always render.
+        claim_summary = None
     return templates(request).TemplateResponse(
         request,
         "claim_detail.html",
@@ -186,6 +191,8 @@ def claim_detail(request: Request, claim_number: str):
             claim=claim,
             snapshot_view=snapshot_view,
             mirror_diverged=mirror_diverged,
+            claim_summary=claim_summary,
+            summary_banner=FALLBACK_BANNER,
             transitions=transitions,
             evidence_statuses=[EvidenceStatus.VERIFIED.value, EvidenceStatus.REJECTED.value],
         ),
