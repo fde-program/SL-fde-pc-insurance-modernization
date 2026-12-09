@@ -11,6 +11,8 @@ class ModelRequest:
     input_text: str
     max_output_units: int = 300
     metadata: dict[str, str] = field(default_factory=dict)
+    # System instructions for a real model; the local baseline ignores them.
+    instructions: str = ""
 
 
 @dataclass(frozen=True, slots=True)
