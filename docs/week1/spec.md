@@ -65,6 +65,8 @@ summary of more than one claim at once.
 | Fallback rate | Track weekly; investigate if over 10% with a key set | Count `fallback=True` in the summary log lines |
 | Cost per summary | About $0.000045 per summary (measured live), about $0.05 per 1,000 | `cost_usd` in the log lines; prices in `app/modernization/bedrock.py` still to be confirmed against the live pricing page |
 
+Asking a question with "Ask about this claim" currently triggers two model calls (the answer, plus the summary when the page reloads), about $0.00009, until summary caching lands ([next tickets](next-tickets.md), item 3).
+
 ## Open questions for Dana
 
 1. **Do you want a supervisor role?** The brief mentions a supervisor; the

@@ -88,6 +88,19 @@ Each summary writes one log line on the `app.claim_summary` logger:
 claim_summary claim=JVM-CL-260014 model=us.amazon.nova-lite-v1:0 cost_usd=0.000108 fallback=False
 ```
 
+Each "Ask about this claim" question writes one line on the `app.claim_question`
+logger, never including the question or the answer. Without a key it reads:
+
+```text
+claim_question claim=JVM-CL-260014 model=keyword-retriever cost_usd=0.000000 fallback=True
+```
+
+With a key, `model` is the Bedrock model and `cost_usd` the estimated cost, as above.
+
+Both loggers print at INFO when the app is started with `uv run python run.py`.
+A question re-renders the claim page, so it also rebuilds the summary: two model
+calls per question until summaries are cached.
+
 Cost is estimated from the token counts Bedrock returns, using the per-1,000-token
 prices in `app/modernization/bedrock.py`. Confirm those against the current
 Bedrock pricing page for your region before reporting spend.

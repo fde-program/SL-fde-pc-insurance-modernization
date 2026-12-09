@@ -48,6 +48,7 @@ Templates and static assets depend on route-provided view models. They do not ca
 | Change a page | relevant route | template, CSS, page/security tests |
 | Extend a modernization seam | `app/modernization/contracts.py` | `app/modernization/local_baseline.py`, `docs/architecture.md` limits |
 | Change the claim summary | `app/modernization/claim_summary.py` | `app/modernization/bedrock.py`, `tests/test_claim_summary.py`, `tests/test_summary_output_checks.py`, `tests/test_bedrock_gateway.py` |
+| Change "Ask about this claim" | `app/modernization/claim_question.py` | `app/routes/web.py` (`ask_about_claim`), `app/templates/claim_detail.html`, `tests/test_claim_question.py` |
 | Reproduce an operational pressure | `docs/operations.md` | `scripts/pressure.py`, `scripts/mirror_import.py`, `scripts/dispatch_outbox.py` |
 | Touch a legacy contract | `docs/adr/0004-fnol-v1-compatibility.md` | `app/legacy/`, `tests/test_fnol_v1.py`, `tests/test_mirror_import.py` |
 | Inspect security | `docs/roles-and-security.md` | `app/auth.py`, route mutation, security tests |

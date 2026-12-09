@@ -4,19 +4,20 @@ from typing import Any
 import uvicorn
 from uvicorn.config import LOGGING_CONFIG
 
-# Only this logger is raised to INFO; it carries claim number, model, cost and
-# whether the fallback was used, and nothing else (see app/modernization/claim_summary.py).
-SUMMARY_LOGGER = "app.claim_summary"
+# Only these loggers are raised to INFO. Each line carries claim number, model, cost
+# and whether the fallback was used, and nothing else (see app/modernization/).
+INFO_LOGGERS = ("app.claim_summary", "app.claim_question")
 
 
 def log_config() -> dict[str, Any]:
-    """Uvicorn's own log config plus the claim summary logger on its console handler."""
+    """Uvicorn's own log config plus the claim summary and question loggers."""
     config = copy.deepcopy(LOGGING_CONFIG)
-    config["loggers"][SUMMARY_LOGGER] = {
-        "handlers": ["default"],
-        "level": "INFO",
-        "propagate": False,
-    }
+    for name in INFO_LOGGERS:
+        config["loggers"][name] = {
+            "handlers": ["default"],
+            "level": "INFO",
+            "propagate": False,
+        }
     return config
 
 
