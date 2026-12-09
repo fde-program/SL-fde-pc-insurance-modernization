@@ -206,6 +206,7 @@ def test_logs_hold_only_claim_model_cost_and_fallback(client, app, caplog):
     messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_summary"]
     assert messages == [
         f"claim_summary claim={SENTINEL_CLAIM} model=extractive-v1 cost_usd=0.000000 fallback=True"
+        " reason=no_key"
     ]
     logged = caplog.text.lower()
     assert "as400-" not in logged

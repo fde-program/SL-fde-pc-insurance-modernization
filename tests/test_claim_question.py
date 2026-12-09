@@ -10,6 +10,7 @@ import logging
 import pytest
 
 from app.legacy.coverage import coverage_view
+from app.modernization.bedrock import BedrockUnavailable
 from app.modernization.claim_question import (
     ANSWER_FALLBACK_BANNER,
     FEATURE,
@@ -271,7 +272,7 @@ def test_factual_status_is_allowed(app):
     claim = app.state.repositories.get_claim(SENTINEL_CLAIM)
     view = coverage_view(claim["coverage_snapshot"])
     lines = check_question_answer("- This claim was denied. [JVM-EV-250163]", claim, view)
-    assert [line.source_id for line in lines] == ["JVM-EV-250163"]
+    assert [source.source_id for line in lines for source in line.sources] == ["JVM-EV-250163"]
     with pytest.raises(AnswerRejected):
         check_question_answer("- You should deny this claim. [JVM-EV-250163]", claim, view)
 
@@ -290,6 +291,7 @@ def test_log_holds_only_claim_model_cost_and_fallback(client, app, caplog):
     messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_question"]
     assert messages == [
         f"claim_question claim={CLAIM} model=fake-model cost_usd=0.001000 fallback=False"
+        " reason=none"
     ]
     assert "quokka-lantern" not in caplog.text
     assert "covers roofing" not in caplog.text
@@ -301,4 +303,100 @@ def test_fallback_log_line_without_a_key(client, caplog):
     messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_question"]
     assert messages == [
         f"claim_question claim={CLAIM} model=keyword-retriever cost_usd=0.000000 fallback=True"
+        " reason=no_key"
     ]
+
+
+# A realistic answer to "What caused the damage and what is still unclear?" draws on
+# both notes at once; before, a line citing two notes (or citing mid-sentence) was
+# dropped, every line went, and the answer fell back as uncited.
+REALISTIC_ANSWER = """**What caused the damage:**
+- Wind after 14:00 brought a branch down onto the garage roof [JVM-EV-260042], and the \
+estimate calls for replacing 180 square feet of roofing [JVM-EV-260041].
+- Wind is the reported cause of the roof damage. [JVM-EV-260042] [JVM-EV-260041]
+
+**What is still unclear:**
+- Whether the sheathing is damaged; the estimate only says to inspect it. [JVM-EV-260041]
+- Whether the branch itself caused the roof damage [JVM-EV-260042, JVM-EV-260041].
+- The example total of $4,800 is before deductible review. [JVM-EV-260041]"""
+
+
+def test_realistic_answer_to_cause_and_unclear_question_is_shown(client, app, caplog):
+    app.state.model_gateway = ScriptedGateway(REALISTIC_ANSWER)
+    with caplog.at_level(logging.INFO, logger="app.claim_question"):
+        page = ask(client, "What caused the damage and what is still unclear?")
+    section = answer_section(page.text)
+    assert ANSWER_FALLBACK_BANNER not in section
+    assert "brought a branch down onto the garage roof, and the estimate calls for" in section
+    assert "Whether the sheathing is damaged" in section
+    assert "Whether the branch itself caused the roof damage." in section
+    assert "$4,800" in section
+    assert "What caused the damage:" not in section  # uncited headings are dropped
+    assert "[JVM-EV-" not in section  # citations become links, not bracket text
+    assert section.count('href="#JVM-EV-260042"') == 3
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_question"]
+    assert messages[0].endswith("fallback=False reason=none")
+
+
+def lines_for(app, answer: str, claim_number: str = CLAIM):
+    claim = app.state.repositories.get_claim(claim_number)
+    return check_question_answer(answer, claim, coverage_view(claim["coverage_snapshot"]))
+
+
+def test_multi_cited_line_keeps_every_source_in_order(app):
+    (line,) = lines_for(app, "- Wind and a branch. [JVM-EV-260042] [COVERAGE] [JVM-EV-260042]")
+    assert [source.source_id for source in line.sources] == ["JVM-EV-260042", "coverage-snapshot"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- Wind damaged the roof. [JVM-EV-260042] [JVM-EV-250163]",
+        "- Wind damaged the roof, as JVM-EV-250163 also says. [JVM-EV-260042]",
+        "- Wind damaged the roof (JVM-EV-260042).",
+        "Wind damaged the roof.\nSources: [JVM-EV-260042], [JVM-EV-260041]",
+    ],
+    ids=["cites-another-claim", "names-another-claim", "parenthesis", "sources-footer"],
+)
+def test_lines_without_a_valid_citation_are_still_rejected(app, answer):
+    with pytest.raises(AnswerRejected, match="uncited"):
+        lines_for(app, answer)
+
+
+def test_amount_must_be_held_by_one_of_the_cited_notes(app):
+    (line,) = lines_for(app, "- Wind damage, estimated at $4,800. [JVM-EV-260042] [JVM-EV-260041]")
+    assert "$4,800" in line.text
+    with pytest.raises(AnswerRejected, match="unsupported_amount"):
+        lines_for(app, "- Wind damage, estimated at $4,800. [JVM-EV-260042]")
+
+
+def test_sentinel_figure_is_rejected_even_with_several_citations(app):
+    with pytest.raises(AnswerRejected, match="unsupported_amount"):
+        lines_for(
+            app,
+            "- The dwelling limit is 0 per the records. [COVERAGE] [JVM-EV-250163]",
+            SENTINEL_CLAIM,
+        )
+
+
+@pytest.mark.parametrize(
+    ("gateway", "reason"),
+    [
+        (ScriptedGateway(error=TimeoutError("timed out")), "timeout"),
+        (ScriptedGateway(error=BedrockUnavailable("x", reason="http_error")), "http_error"),
+        (ScriptedGateway(error=BedrockUnavailable("x", reason="empty")), "empty"),
+        (ScriptedGateway(error=RuntimeError("boom")), "error"),
+        (ScriptedGateway("Wind damaged the roof."), "uncited"),
+        (ScriptedGateway("- You should approve this claim. [JVM-EV-260041]"), "recommendation"),
+        (ScriptedGateway("- The estimate is $9,999. [JVM-EV-260041]"), "unsupported_amount"),
+    ],
+    ids=["timeout", "http-error", "empty", "error", "uncited", "recommendation", "amount"],
+)
+def test_question_log_line_names_the_fallback_reason(client, app, caplog, gateway, reason):
+    app.state.model_gateway = gateway
+    with caplog.at_level(logging.INFO, logger="app.claim_question"):
+        ask(client, "What caused the damage?")
+    (message,) = [r.getMessage() for r in caplog.records if r.name == "app.claim_question"]
+    assert message.endswith(f"fallback=True reason={reason}")
+    assert "caused the damage" not in caplog.text
+    assert "9,999" not in caplog.text

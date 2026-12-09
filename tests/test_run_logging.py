@@ -20,11 +20,11 @@ logging.config.dictConfig(run.log_config())
 logging.getLogger("app.other").info("other app logger stays quiet")
 log_summary(ClaimSummary(
     claim_number="JVM-CL-000001", about=(), coverage=(), gaps=(),
-    model="extractive-v1", estimated_cost_usd=0.0, fallback_used=True,
+    model="extractive-v1", estimated_cost_usd=0.0, fallback_used=True, fallback_reason="no_key",
 ))
 log_answer(ClaimAnswer(
     claim_number="JVM-CL-000001", lines=(), matches=(),
-    model="keyword-retriever", estimated_cost_usd=0.0, fallback_used=True,
+    model="keyword-retriever", estimated_cost_usd=0.0, fallback_used=True, fallback_reason="no_key",
 ))
 """
 
@@ -44,7 +44,9 @@ def test_run_config_prints_only_the_summary_and_question_lines_at_info():
     assert all(line.startswith("INFO:") for line in lines)
     assert lines[0].endswith(
         "claim_summary claim=JVM-CL-000001 model=extractive-v1 cost_usd=0.000000 fallback=True"
+        " reason=no_key"
     )
     assert lines[1].endswith(
         "claim_question claim=JVM-CL-000001 model=keyword-retriever cost_usd=0.000000 fallback=True"
+        " reason=no_key"
     )

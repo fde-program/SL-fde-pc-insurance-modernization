@@ -57,7 +57,7 @@
   <div class="question-answer" aria-live="polite">
     <p class="question-asked"><strong>You asked:</strong> {{ question }}</p>
     {% if claim_answer is not none and not claim_answer.fallback_used %}
-    <ul>{% for line in claim_answer.lines %}<li>{{ line.text }} <a class="summary-cite" href="#{{ line.source_id }}">{{ line.source_label }}</a></li>{% endfor %}</ul>
+    <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="#{{ source.source_id }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
     {% else %}
     <p class="summary-banner" role="status">{{ answer_banner }}</p>
     {% if claim_answer is not none and claim_answer.matches %}

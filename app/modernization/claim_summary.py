@@ -20,6 +20,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.legacy.coverage import CoverageLine, CoverageView
+from app.modernization.bedrock import BedrockUnavailable
 from app.modernization.contracts import ClaimSummary, ModelGateway, ModelRequest, SummaryLine
 from app.modernization.local_baseline import DeterministicSummaryGateway
 
@@ -42,6 +43,11 @@ NAME_MASK = "[policyholder]"
 ADDRESS_MASK = "[address]"
 # Only a tag at the very start of the evidence text, e.g. "[AS400 DMS migration 2026-01-15]".
 MIGRATION_TAG_RE = re.compile(r"\A\s*\[[^\]\n]*\bmigration\b[^\]\n]*\]\s*", re.IGNORECASE)
+
+# Loggable reasons a model answer is rejected by the output checks.
+REJECT_RECOMMENDATION = "recommendation"
+REJECT_AMOUNT = "unsupported_amount"
+REJECT_UNCITED = "uncited"
 
 MODEL_PROMPT_VERSION = "claim-summary-v1"
 MODEL_MAX_TOKENS = 600
@@ -204,7 +210,21 @@ def _evidence_lines(
 
 
 class AnswerRejected(ValueError):
-    """The model's answer broke an output rule; the basic summary is shown instead."""
+    """The model's answer broke an output rule; the basic summary is shown instead.
+
+    The message is the loggable reason: recommendation, unsupported_amount or uncited.
+    """
+
+
+def fallback_reason(exc: BaseException) -> str:
+    """A short code for why a model answer was not shown. Never the answer text."""
+    if isinstance(exc, AnswerRejected):
+        return str(exc)
+    if isinstance(exc, BedrockUnavailable):
+        return exc.reason
+    if isinstance(exc, TimeoutError):
+        return "timeout"
+    return "error"
 
 
 def model_input(claim: dict[str, Any]) -> str:
@@ -247,7 +267,7 @@ def check_model_answer(
       any other amount rejects the whole answer.
     """
     if RECOMMENDATION_RE.search(text):
-        raise AnswerRejected("recommendation")
+        raise AnswerRejected(REJECT_RECOMMENDATION)
     bodies = {item["evidence_number"]: item.get("body") or "" for item in claim["evidence"]}
     about: list[SummaryLine] = []
     unclear: list[SummaryLine] = []
@@ -270,16 +290,16 @@ def check_model_answer(
         if not line_text:
             continue
         if not _amounts(line_text) <= _amounts(bodies[cite]):
-            raise AnswerRejected("amount")
+            raise AnswerRejected(REJECT_AMOUNT)
         target.append(SummaryLine(line_text, cite, cite))
     if not about:
-        raise AnswerRejected("no cited lines")
+        raise AnswerRejected(REJECT_UNCITED)
     return tuple(about), tuple(unclear)
 
 
 def _model_summary(
     claim: dict[str, Any], gateway: ModelGateway
-) -> tuple[tuple[SummaryLine, ...], tuple[SummaryLine, ...], str, float, bool]:
+) -> tuple[tuple[SummaryLine, ...], tuple[SummaryLine, ...], str, float, str]:
     model = "none"
     cost = 0.0
     try:
@@ -295,11 +315,12 @@ def _model_summary(
         )
         model, cost = result.model, result.estimated_cost_usd
         about, unclear = check_model_answer(result.output_text, claim)
-        return about, unclear, model, cost, result.fallback_used
-    except Exception:  # Errors, timeouts and rejected answers all fall back.
+        return about, unclear, model, cost, "error" if result.fallback_used else "none"
+    except Exception as exc:  # Errors, timeouts and rejected answers all fall back.
         about, local_model, _, _ = _evidence_lines(claim, DeterministicSummaryGateway())
         # Keep the model and cost of a call that was made and paid for, then rejected.
-        return about, (), local_model if model == "none" else model, cost, True
+        model = local_model if model == "none" else model
+        return about, (), model, cost, fallback_reason(exc)
 
 
 def build_claim_summary(
@@ -309,14 +330,16 @@ def build_claim_summary(
     unclear: tuple[SummaryLine, ...] = ()
     if not claim["evidence"]:
         # No gateway call is made, so nothing here comes from a model.
-        about, model, cost, fallback_used = (), "none", 0.0, True
+        about, model, cost, reason = (), "none", 0.0, "no_evidence"
     elif isinstance(gateway, DeterministicSummaryGateway):
+        # The app starts with the local gateway only when no Bedrock key is set.
+        reason = "no_key"
         try:
-            about, model, cost, fallback_used = _evidence_lines(claim, gateway)
+            about, model, cost, _ = _evidence_lines(claim, gateway)
         except Exception:  # The local baseline must never break the page either.
-            about, model, cost, fallback_used = (), "none", 0.0, True
+            about, model, cost, reason = (), "none", 0.0, "error"
     else:
-        about, unclear, model, cost, fallback_used = _model_summary(claim, gateway)
+        about, unclear, model, cost, reason = _model_summary(claim, gateway)
     summary = ClaimSummary(
         claim_number=claim["claim_number"],
         about=about,
@@ -324,7 +347,8 @@ def build_claim_summary(
         gaps=(*gap_lines(claim, view), *unclear),
         model=model,
         estimated_cost_usd=round(cost, 6),
-        fallback_used=fallback_used,
+        fallback_used=reason != "none",
+        fallback_reason=reason,
     )
     log_summary(summary)
     return summary
@@ -332,9 +356,10 @@ def build_claim_summary(
 
 def log_summary(summary: ClaimSummary) -> None:
     logger.info(
-        "claim_summary claim=%s model=%s cost_usd=%.6f fallback=%s",
+        "claim_summary claim=%s model=%s cost_usd=%.6f fallback=%s reason=%s",
         summary.claim_number,
         summary.model,
         summary.estimated_cost_usd,
         summary.fallback_used,
+        summary.fallback_reason,
     )

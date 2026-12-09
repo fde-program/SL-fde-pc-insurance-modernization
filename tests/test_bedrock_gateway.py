@@ -200,7 +200,7 @@ def test_good_model_answer_is_shown_without_the_banner(client, app, monkeypatch,
 
     messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_summary"]
     assert messages == [
-        f"claim_summary claim={CLAIM} model={MODEL_ID} cost_usd=0.000108 fallback=False"
+        f"claim_summary claim={CLAIM} model={MODEL_ID} cost_usd=0.000108 fallback=False reason=none"
     ]
     assert PLACEHOLDER not in caplog.text
     assert KEY_ENV not in caplog.text
@@ -247,6 +247,7 @@ def test_rejected_answer_logs_the_paid_model_call_as_a_fallback(client, app, mon
     messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_summary"]
     assert messages == [
         f"claim_summary claim={CLAIM} model={MODEL_ID} cost_usd=0.000108 fallback=True"
+        " reason=recommendation"
     ]
 
 
@@ -258,3 +259,64 @@ def test_model_cannot_put_a_number_on_the_unmigrated_limit(client, app, monkeypa
     assert FALLBACK_BANNER in section
     assert "$" not in section
     assert "was not migrated from Polaris" in section
+
+
+# Fallback reasons: each failure is logged as a short code, never as answer text.
+
+TIMEOUT_IN_URLERROR = urllib.error.URLError(TimeoutError("timed out"))
+HTTP_403 = urllib.error.HTTPError("https://example.invalid", 403, "Forbidden", {}, None)
+
+
+@pytest.mark.parametrize(
+    ("opener_kwargs", "reason"),
+    [
+        ({"error": TimeoutError("timed out")}, "timeout"),
+        ({"error": TIMEOUT_IN_URLERROR}, "timeout"),
+        ({"error": urllib.error.URLError("no route")}, "http_error"),
+        ({"error": HTTP_403}, "http_error"),
+        ({"body": converse_body("   ")}, "empty"),
+        ({"body": b"not json"}, "error"),
+    ],
+    ids=["timeout", "connect-timeout", "unreachable", "http-403", "empty", "unreadable"],
+)
+def test_gateway_failures_carry_a_reason(monkeypatch, opener_kwargs, reason):
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    with pytest.raises(BedrockUnavailable) as caught:
+        BedrockConverseGateway(opener=FakeOpener(**opener_kwargs)).complete(request())
+    assert caught.value.reason == reason
+
+
+def test_missing_key_reason_is_no_key():
+    with pytest.raises(BedrockUnavailable) as caught:
+        BedrockConverseGateway(opener=FakeOpener(converse_body("unused"))).complete(request())
+    assert caught.value.reason == "no_key"
+
+
+@pytest.mark.parametrize(
+    ("opener_kwargs", "with_key", "reason"),
+    [
+        ({"body": converse_body(GOOD_ANSWER, 1200, 150)}, True, "none"),
+        ({"body": converse_body("unused")}, False, "no_key"),
+        ({"error": TimeoutError("timed out")}, True, "timeout"),
+        ({"error": HTTP_403}, True, "http_error"),
+        ({"body": converse_body("   ")}, True, "empty"),
+        ({"body": converse_body("ABOUT:\n- Wind damaged the roof.")}, True, "uncited"),
+        (
+            {"body": converse_body("ABOUT:\n- The estimate is $9,999. [JVM-EV-260041]")},
+            True,
+            "unsupported_amount",
+        ),
+    ],
+    ids=["none", "no-key", "timeout", "http-error", "empty", "uncited", "unsupported-amount"],
+)
+def test_summary_log_line_names_the_fallback_reason(
+    client, app, monkeypatch, caplog, opener_kwargs, with_key, reason
+):
+    use_bedrock(app, monkeypatch, FakeOpener(**opener_kwargs), with_key=with_key)
+    choose_role(client, "eli.brooks")
+    with caplog.at_level(logging.INFO, logger="app.claim_summary"):
+        client.get(f"/claims/{CLAIM}")
+    (message,) = [r.getMessage() for r in caplog.records if r.name == "app.claim_summary"]
+    assert message.endswith(f"fallback={reason != 'none'} reason={reason}")
+    assert "Wind damaged" not in caplog.text
+    assert "9,999" not in caplog.text
