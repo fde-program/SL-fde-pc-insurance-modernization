@@ -7,3 +7,9 @@ __pycache__/
 *.pyc
 coverage.xml
 htmlcov/
+
+# Secrets and local-only files
+.env
+.env.*
+CLAUDE.local.md
+.claude/settings.local.json
