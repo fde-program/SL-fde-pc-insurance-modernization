@@ -36,6 +36,8 @@ CASE_REF_RE = re.compile(r"AS400-[A-Za-z0-9-]+", re.IGNORECASE)
 CASE_REF_MASK = "[case reference removed]"
 NAME_MASK = "[policyholder]"
 ADDRESS_MASK = "[address]"
+# Only a tag at the very start of the evidence text, e.g. "[AS400 DMS migration 2026-01-15]".
+MIGRATION_TAG_RE = re.compile(r"\A\s*\[[^\]\n]*\bmigration\b[^\]\n]*\]\s*", re.IGNORECASE)
 
 
 def redact(text: str, claim: dict[str, Any]) -> str:
@@ -52,9 +54,14 @@ def redact(text: str, claim: dict[str, Any]) -> str:
     return cleaned
 
 
+def strip_migration_tag(body: str) -> str:
+    """Drop a leading tag such as "[AS400 DMS migration 2026-01-15]"; keep the rest."""
+    return MIGRATION_TAG_RE.sub("", body, count=1)
+
+
 def evidence_input(evidence: dict[str, Any], claim: dict[str, Any]) -> str:
     """The only text about one evidence record that a gateway receives."""
-    return redact(f"{evidence['title']}: {evidence['body']}", claim)
+    return redact(f"{evidence['title']}: {strip_migration_tag(evidence['body'])}", claim)
 
 
 def _coverage_text(line: CoverageLine, kind: str) -> str:

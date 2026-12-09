@@ -266,3 +266,29 @@ def test_recommendation_check_allows_factual_status():
     assert RECOMMENDATION_RE.search("The adjuster should approve this claim.")
     assert RECOMMENDATION_RE.search("We recommend denial.")
     assert RECOMMENDATION_RE.search("Pay $4,800 now.")
+
+
+def test_summary_lines_drop_leading_migration_tags(client, app):
+    choose_role(client, "eli.brooks")
+    section = summary_section(client.get(f"/claims/{SENTINEL_CLAIM}").text)
+    assert "[AS400 DMS migration" not in section
+    assert "Renovation discovery statement: Statement: contractor found dark staining" in section
+
+    for claim_number in seeded_claim_numbers(app):
+        _, summary = summary_for(app, claim_number, RecordingGateway())
+        for line in summary.about:
+            assert "migration 2026-01-15]" not in line.text, line
+
+
+def test_only_a_leading_migration_tag_is_stripped():
+    from app.modernization.claim_summary import strip_migration_tag
+
+    assert strip_migration_tag("[AS400 DMS migration 2026-01-15] Estimate: replace skylight.") == (
+        "Estimate: replace skylight."
+    )
+    assert strip_migration_tag("  [as400 dms MIGRATION 2025-12-01]  Statement: x") == "Statement: x"
+    # A tag later in the text, or a bracket that is not a migration tag, stays.
+    assert strip_migration_tag("Note [AS400 DMS migration 2026-01-15] kept.") == (
+        "Note [AS400 DMS migration 2026-01-15] kept."
+    )
+    assert strip_migration_tag("[Photo 3] Hail spatter.") == "[Photo 3] Hail spatter."
