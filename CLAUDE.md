@@ -1,0 +1,32 @@
+# Juniper Vale
+
+## Commands
+- Install: `uv sync --locked --group dev --python 3.13`
+- Run: `uv run python run.py`
+- Reset the local database: `uv run python -m scripts.reset_db`
+- Lint: `uv run ruff check .`
+- Format check: `uv run ruff format --check .`
+- Test: `uv run pytest`
+- Docs check: `uv run python -m scripts.check_docs`
+
+## Done means
+- All four checks pass: lint, format check, tests, docs check.
+- Work happens on a branch, never on `main`.
+
+## Things that trip you up
+- On Windows, Python 3.15 can't build pyyaml; use Python 3.13.
+- Keep `core.autocrlf false`; line-ending changes break the hash checks in tests/test_handoff.py.
+- tests/test_handoff.py hashes the ADRs, the handoff JSON and four test files; editing them means updating the hashes in handoff/payments-insurance-evidence.json.
+- A generation-1 coverage limit of 0 means "not migrated, check Polaris", never $0. Read coverage only through app/legacy/coverage.py.
+- DeterministicSummaryGateway in app/modernization/local_baseline.py is a placeholder, not a model.
+
+## Decisions
+- Humans decide claims (docs/adr/0002). Model output never recommends approve, deny or an amount; it states uncertainty.
+- Policyholder name, address and AS400-* case references never go to a model or a log.
+- Never quote a dwelling limit for JVM-CL-250902; say plainly the records don't hold it.
+- Every summary line cites its evidence number.
+- With no Bedrock key, the labeled local fallback runs. Tests never need a key.
+- The Bedrock key lives only in an environment variable, never in the repo, a log or a chat.
+
+# Compact instructions
+Keep the current task, files changed, and failing tests with their errors. Drop dead ends.
