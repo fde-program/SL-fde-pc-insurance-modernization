@@ -24,7 +24,7 @@
 - Humans decide claims (docs/adr/0002). Model output never recommends approve, deny or an amount; it states uncertainty.
 - Policyholder name, address and AS400-* case references never go to a model or a log.
 - Never quote a dwelling limit for JVM-CL-250902; say plainly the records don't hold it.
-- Every summary line cites its evidence number.
+- Every summary line cites its evidence number; coverage lines cite the coverage snapshot instead.
 - With no Bedrock key, the labeled local fallback runs. Tests never need a key.
 - The Bedrock key lives only in an environment variable, never in the repo, a log or a chat.
 

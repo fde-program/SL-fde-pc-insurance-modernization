@@ -14,7 +14,7 @@ from app.modernization.claim_summary import (
     build_claim_summary,
 )
 from app.modernization.contracts import ModelRequest, ModelResult
-from tests.conftest import choose_role
+from tests.conftest import choose_role, csrf_from
 
 VIEW_CLAIM_ACTORS = ("maya.chen", "eli.brooks", "priya.nair", "theo.martin")
 SENTINEL_CLAIM = "JVM-CL-250902"
@@ -146,19 +146,51 @@ def test_gateway_never_receives_name_address_or_case_reference(app):
     assert "Call with [policyholder]" in sent
 
 
-def test_no_seeded_claim_sends_personal_details(client, app):
+def test_page_never_sends_or_logs_personal_details_from_evidence(client, app, caplog):
+    claim_number = "JVM-CL-260014"
+    claim = app.state.repositories.get_claim(claim_number)
+    holder, address = claim["holder_name"], claim["property_address"]
+    street = address.split(",", 1)[0]
+
+    # Add the note through the real evidence form, as a service rep would.
+    choose_role(client, "maya.chen")
+    token = csrf_from(client.get(f"/claims/{claim_number}"))
+    added = client.post(
+        f"/claims/{claim_number}/evidence",
+        data={
+            "csrf": token,
+            "title": f"Call with {holder}",
+            "category": "statement",
+            "source": "Recorded call transcript simulation",
+            "body": f"{holder} confirmed the loss at {address}; the old file is case AS400-123456.",
+        },
+        follow_redirects=False,
+    )
+    assert added.status_code == 303
+    assert "error=" not in added.headers["location"]
+    planted_number = next(
+        item["evidence_number"]
+        for item in app.state.repositories.get_claim(claim_number)["evidence"]
+        if item["title"] == f"Call with {holder}"
+    )
+
     gateway = RecordingGateway()
     app.state.model_gateway = gateway
     choose_role(client, "eli.brooks")
-    claims = [app.state.repositories.get_claim(n) for n in seeded_claim_numbers(app)]
-    for claim in claims:
-        assert client.get(f"/claims/{claim['claim_number']}").status_code == 200
+    with caplog.at_level(logging.DEBUG):
+        page = client.get(f"/claims/{claim_number}")
+    assert page.status_code == 200
+
+    planted = [r for r in gateway.requests if r.metadata["evidence_number"] == planted_number]
+    assert planted, "The planted note never reached the summary builder."
     sent = " ".join(request.input_text for request in gateway.requests).lower()
-    assert gateway.requests
-    assert "as400-" not in sent
-    for claim in claims:
-        assert claim["holder_name"].lower() not in sent
-        assert claim["property_address"].split(",", 1)[0].lower() not in sent
+    shown = summary_section(page.text).lower()
+    logged = caplog.text.lower()
+    for text in (sent, shown, logged):
+        assert holder.lower() not in text
+        assert street.lower() not in text
+        assert "as400-123456" not in text
+        assert "as400-" not in text
 
 
 def test_logs_hold_only_claim_model_cost_and_fallback(client, app, caplog):
