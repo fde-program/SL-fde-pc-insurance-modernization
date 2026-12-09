@@ -1,0 +1,260 @@
+"""Bedrock gateway tests. No network and no real key: HTTP answers are faked."""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import urllib.error
+
+import pytest
+
+from app.config import Settings
+from app.main import create_app
+from app.modernization.bedrock import (
+    KEY_ENV,
+    BedrockConverseGateway,
+    BedrockUnavailable,
+    estimate_cost_usd,
+)
+from app.modernization.claim_summary import FALLBACK_BANNER
+from app.modernization.contracts import ModelRequest
+from app.modernization.local_baseline import DeterministicSummaryGateway
+from tests.conftest import choose_role
+
+PLACEHOLDER = "unit-test-placeholder"
+MODEL_ID = "us.amazon.nova-lite-v1:0"
+CLAIM = "JVM-CL-260014"
+
+
+def converse_body(text: str, input_tokens: int = 1200, output_tokens: int = 150) -> bytes:
+    return json.dumps(
+        {
+            "output": {"message": {"role": "assistant", "content": [{"text": text}]}},
+            "stopReason": "end_turn",
+            "usage": {
+                "inputTokens": input_tokens,
+                "outputTokens": output_tokens,
+                "totalTokens": input_tokens + output_tokens,
+            },
+        }
+    ).encode()
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class FakeOpener:
+    """Records each request and returns a scripted answer or raises a scripted error."""
+
+    def __init__(self, body: bytes | None = None, error: Exception | None = None) -> None:
+        self.body = body
+        self.error = error
+        self.calls: list[tuple[object, float]] = []
+
+    def __call__(self, request, timeout):
+        self.calls.append((request, timeout))
+        if self.error is not None:
+            raise self.error
+        return FakeResponse(self.body)
+
+
+def request(**overrides) -> ModelRequest:
+    values = {
+        "feature": "claim-summary",
+        "prompt_version": "test",
+        "input_text": "Evidence notes: ...",
+        "max_output_units": 600,
+        "instructions": "Summarize the evidence.",
+    }
+    values.update(overrides)
+    return ModelRequest(**values)
+
+
+def test_request_is_a_converse_call_with_bearer_key_and_timeout(monkeypatch):
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    opener = FakeOpener(converse_body("ABOUT:\n- A line. [JVM-EV-260041]"))
+    BedrockConverseGateway(opener=opener).complete(request())
+
+    sent, timeout = opener.calls[0]
+    assert sent.full_url == (
+        "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-lite-v1%3A0/converse"
+    )
+    assert sent.get_method() == "POST"
+    assert sent.get_header("Authorization") == f"Bearer {PLACEHOLDER}"
+    assert sent.get_header("Content-type") == "application/json"
+    assert timeout == pytest.approx(8.0)
+    body = json.loads(sent.data)
+    assert body["system"] == [{"text": "Summarize the evidence."}]
+    assert body["messages"] == [{"role": "user", "content": [{"text": "Evidence notes: ..."}]}]
+    assert body["inferenceConfig"]["maxTokens"] == 600
+
+
+def test_answer_text_tokens_and_cost_come_from_the_response(monkeypatch):
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    opener = FakeOpener(converse_body("ABOUT:\n- A line. [JVM-EV-260041]", 1200, 150))
+    result = BedrockConverseGateway(opener=opener).complete(request())
+    assert result.provider == "amazon-bedrock"
+    assert result.model == MODEL_ID
+    assert result.output_text == "ABOUT:\n- A line. [JVM-EV-260041]"
+    assert (result.input_units, result.output_units) == (1200, 150)
+    assert result.fallback_used is False
+    assert result.estimated_cost_usd == pytest.approx(0.000108)
+    assert estimate_cost_usd(1000, 1000) == pytest.approx(0.0003)
+
+
+def test_region_comes_from_aws_region_with_us_east_1_default(monkeypatch):
+    assert Settings.from_env().bedrock_region == "us-east-1"
+    monkeypatch.setenv("AWS_REGION", "us-west-2")
+    settings = Settings.from_env()
+    gateway = BedrockConverseGateway(region=settings.bedrock_region)
+    assert gateway.endpoint.startswith("https://bedrock-runtime.us-west-2.amazonaws.com/")
+
+
+def test_app_uses_bedrock_only_when_the_key_is_set(monkeypatch, tmp_path):
+    assert Settings.from_env().bedrock_enabled is False
+    plain = create_app(Settings(database_path=tmp_path / "a.db", seed_on_start=False))
+    assert isinstance(plain.state.model_gateway, DeterministicSummaryGateway)
+
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    settings = Settings.from_env()
+    assert settings.bedrock_enabled is True
+    assert PLACEHOLDER not in repr(settings)
+    enabled = create_app(
+        Settings(database_path=tmp_path / "b.db", seed_on_start=False, bedrock_enabled=True)
+    )
+    assert isinstance(enabled.state.model_gateway, BedrockConverseGateway)
+    assert enabled.state.model_gateway.model_id == MODEL_ID
+
+
+def test_missing_key_raises_without_calling_the_network():
+    opener = FakeOpener(converse_body("unused"))
+    with pytest.raises(BedrockUnavailable):
+        BedrockConverseGateway(opener=opener).complete(request())
+    assert opener.calls == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError("timed out"),
+        urllib.error.URLError("no route"),
+        urllib.error.HTTPError("https://example.invalid", 403, "Forbidden", {}, None),
+    ],
+    ids=["timeout", "unreachable", "http-403"],
+)
+def test_failures_raise_without_the_key_in_the_error(monkeypatch, error):
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    gateway = BedrockConverseGateway(opener=FakeOpener(error=error))
+    with pytest.raises(BedrockUnavailable) as caught:
+        gateway.complete(request())
+    for text in (str(caught.value), repr(caught.value), repr(gateway)):
+        assert PLACEHOLDER not in text
+        assert KEY_ENV not in text
+    assert caught.value.__cause__ is None
+
+
+@pytest.mark.parametrize("body", [b"not json", b"{}", converse_body("   ")])
+def test_unreadable_or_empty_answers_raise(monkeypatch, body):
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    with pytest.raises(BedrockUnavailable):
+        BedrockConverseGateway(opener=FakeOpener(body)).complete(request())
+
+
+# Claim page, end to end, with the real gateway class and a fake HTTP response.
+
+GOOD_ANSWER = """ABOUT:
+- The estimate covers 180 square feet of roofing, example total $4,800. [JVM-EV-260041]
+- The statement says wind began after 14:00 and a branch was on the garage roof. [JVM-EV-260042]
+UNCLEAR:
+- The statement does not say whether the branch caused the roof damage. [JVM-EV-260042]"""
+
+
+def use_bedrock(app, monkeypatch, opener, *, with_key: bool = True):
+    if with_key:
+        monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    app.state.model_gateway = BedrockConverseGateway(opener=opener)
+
+
+def summary_section(html: str) -> str:
+    start = html.index("data-claim-summary")
+    return html[start : html.index("</section>", start)]
+
+
+def test_good_model_answer_is_shown_without_the_banner(client, app, monkeypatch, caplog):
+    opener = FakeOpener(converse_body(GOOD_ANSWER))
+    use_bedrock(app, monkeypatch, opener)
+    choose_role(client, "eli.brooks")
+    with caplog.at_level(logging.DEBUG):
+        page = client.get(f"/claims/{CLAIM}")
+    section = summary_section(page.text)
+    assert FALLBACK_BANNER not in section
+    assert "example total $4,800." in section
+    assert "does not say whether the branch caused the roof damage" in section
+    assert opener.calls, "The fake HTTP opener was never called."
+
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_summary"]
+    assert messages == [
+        f"claim_summary claim={CLAIM} model={MODEL_ID} cost_usd=0.000108 fallback=False"
+    ]
+    assert PLACEHOLDER not in caplog.text
+    assert KEY_ENV not in caplog.text
+    assert PLACEHOLDER not in page.text
+
+
+def test_enabled_gateway_without_a_key_shows_the_banner(client, app, monkeypatch):
+    opener = FakeOpener(converse_body(GOOD_ANSWER))
+    use_bedrock(app, monkeypatch, opener, with_key=False)
+    choose_role(client, "eli.brooks")
+    page = client.get(f"/claims/{CLAIM}")
+    assert page.status_code == 200
+    assert FALLBACK_BANNER in summary_section(page.text)
+    assert opener.calls == []
+
+
+@pytest.mark.parametrize(
+    "opener",
+    [
+        FakeOpener(error=TimeoutError("timed out")),
+        FakeOpener(error=urllib.error.HTTPError("https://example.invalid", 500, "Err", {}, None)),
+        FakeOpener(converse_body("not a summary at all")),
+    ],
+    ids=["timeout", "http-500", "no-citations"],
+)
+def test_model_failures_fall_back_with_the_banner(client, app, monkeypatch, opener):
+    use_bedrock(app, monkeypatch, opener)
+    choose_role(client, "eli.brooks")
+    page = client.get(f"/claims/{CLAIM}")
+    assert page.status_code == 200
+    section = summary_section(page.text)
+    assert FALLBACK_BANNER in section
+    assert 'href="#JVM-EV-260041"' in section
+
+
+def test_rejected_answer_logs_the_paid_model_call_as_a_fallback(client, app, monkeypatch, caplog):
+    answer = "ABOUT:\n- The adjuster should approve this claim. [JVM-EV-260041]"
+    use_bedrock(app, monkeypatch, FakeOpener(converse_body(answer)))
+    choose_role(client, "eli.brooks")
+    with caplog.at_level(logging.INFO, logger="app.claim_summary"):
+        page = client.get(f"/claims/{CLAIM}")
+    assert FALLBACK_BANNER in page.text
+    assert "should approve" not in page.text
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.claim_summary"]
+    assert messages == [
+        f"claim_summary claim={CLAIM} model={MODEL_ID} cost_usd=0.000108 fallback=True"
+    ]
+
+
+def test_model_cannot_put_a_number_on_the_unmigrated_limit(client, app, monkeypatch):
+    answer = "ABOUT:\n- The dwelling limit is $0. [JVM-EV-250163]"
+    use_bedrock(app, monkeypatch, FakeOpener(converse_body(answer)))
+    choose_role(client, "eli.brooks")
+    section = summary_section(client.get("/claims/JVM-CL-250902").text)
+    assert FALLBACK_BANNER in section
+    assert "$" not in section
+    assert "was not migrated from Polaris" in section

@@ -28,6 +28,15 @@ The dispatcher was interrupted between the ledger append and the status update (
 
 The same `submissionId` was already accepted with different content. The original claim stands; the conflict is audited as `fnol_v1.conflict`. Do not change the acknowledgement shape to "fix" this: the wire contract is frozen (ADR 0004) and pinned by `tests/test_fnol_v1.py`.
 
+## The claim summary says "AI summary unavailable"
+
+The basic summary (not AI) is showing. The page is safe to use; every line still cites its record. Find the claim's line on the `app.claim_summary` logger:
+
+- `model=extractive-v1 fallback=True`: the model was not reached. Check that `AWS_BEARER_TOKEN_BEDROCK` is set in the environment that started the app (restart after setting it), that `AWS_REGION` is a Bedrock region (default `us-east-1`), that the key has not expired and may call `us.amazon.nova-lite-v1:0`, and that the network allows HTTPS to `bedrock-runtime.<region>.amazonaws.com` within about 8 seconds.
+- `model=us.amazon.nova-lite-v1:0 fallback=True`: the model answered but the output checks rejected it: no line cited an evidence number on the claim, it recommended a decision or payment, or it stated an amount the cited note does not hold. This is the checks doing their job.
+
+Never paste the key into an issue, a log, or a chat while debugging; check only whether it is set.
+
 ## A change altered code shape
 
 - Run tests and lint.

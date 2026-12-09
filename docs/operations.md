@@ -1,7 +1,8 @@
 # Operations runbook
 
 Three inherited integrations create reproducible operational pressure. Every
-case below is deterministic and local; nothing contacts a network.
+case below is deterministic and local; nothing contacts a network. The only
+network call in the app is the optional claim summary model, described at the end.
 The technical-lead **System evidence** page is the first screen for all of them.
 
 ## Pressure 1: duplicate and conflicting intake (FNOL bridge v1)
@@ -67,6 +68,29 @@ uv run python -m scripts.dispatch_outbox                   # resumes cleanly
 
 Contract: delivery is at-least-once and consumers dedupe on `instructionId`.
 See ADR 0005; the ledger file is a broker stand-in, not Kafka.
+
+## Claim summary model (optional)
+
+The claim page summary uses Amazon Bedrock only when a key is present:
+
+| Variable | Meaning |
+| --- | --- |
+| `AWS_BEARER_TOKEN_BEDROCK` | Bedrock API key, sent as a Bearer token. Set it in your shell or secret store only, never in the repo, a log, or a chat. |
+| `AWS_REGION` | Bedrock region; defaults to `us-east-1`. |
+
+The model is `us.amazon.nova-lite-v1:0` through the Converse API, with a
+timeout of about 8 seconds. Without the key, the labeled local fallback runs and
+the page shows "AI summary unavailable. Showing the basic summary (not AI)."
+
+Each summary writes one log line on the `app.claim_summary` logger:
+
+```text
+claim_summary claim=JVM-CL-260014 model=us.amazon.nova-lite-v1:0 cost_usd=0.000108 fallback=False
+```
+
+Cost is estimated from the token counts Bedrock returns, using the per-1,000-token
+prices in `app/modernization/bedrock.py`. Confirm those against the current
+Bedrock pricing page for your region before reporting spend.
 
 ## Reset
 

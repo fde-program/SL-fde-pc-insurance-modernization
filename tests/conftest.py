@@ -10,6 +10,13 @@ from app.main import create_app
 from app.seed import seed_database
 
 
+@pytest.fixture(autouse=True)
+def _no_bedrock_key(monkeypatch):
+    """Tests never need or use a real Bedrock key, even if the developer has one set."""
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    monkeypatch.delenv("AWS_REGION", raising=False)
+
+
 @pytest.fixture
 def app(tmp_path):
     settings = Settings(

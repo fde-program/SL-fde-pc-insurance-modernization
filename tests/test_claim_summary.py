@@ -10,6 +10,7 @@ from app.legacy.coverage import coverage_view
 from app.modernization.claim_summary import (
     COVERAGE_SOURCE_ID,
     FALLBACK_BANNER,
+    RECOMMENDATION_RE,
     REGISTER_SOURCE_ID,
     build_claim_summary,
 )
@@ -18,28 +19,32 @@ from tests.conftest import choose_role, csrf_from
 
 VIEW_CLAIM_ACTORS = ("maya.chen", "eli.brooks", "priya.nair", "theo.martin")
 SENTINEL_CLAIM = "JVM-CL-250902"
-# A recommendation names a decision or an amount to pay; a factual status does not.
-RECOMMENDATION_RE = re.compile(
-    r"\b(?:should|recommend\w*|advis\w*|suggest\w*)\b[^.]{0,40}"
-    r"\b(?:approv\w*|den(?:y|ied|ial)|pay\w*|settl\w*)\b"
-    r"|\bpay\s+\$|\bapprove\s+(?:the\s+)?claim\b|\bdeny\s+(?:the\s+)?claim\b",
-    re.IGNORECASE,
-)
 AMOUNT_RE = re.compile(r"\$\s?[\d,]+(?:\.\d+)?")
 
 
-class RecordingGateway:
-    """Stands in for a real model: records what it is sent, echoes it back."""
+NOTE_RE = re.compile(r"^\[(JVM-EV-\d+)\]", re.MULTILINE)
 
-    def __init__(self) -> None:
+
+class RecordingGateway:
+    """Stands in for a real model and records what it is sent.
+
+    With no scripted answer it replies with one plain, cited line per evidence note.
+    """
+
+    def __init__(self, answer: str | None = None) -> None:
+        self.answer = answer
         self.requests: list[ModelRequest] = []
 
     def complete(self, request: ModelRequest) -> ModelResult:
         self.requests.append(request)
+        answer = self.answer
+        if answer is None:
+            notes = NOTE_RE.findall(request.input_text)
+            answer = "ABOUT:\n" + "\n".join(f"- A note is on file. [{n}]" for n in notes)
         return ModelResult(
             provider="fake",
             model="fake-model",
-            output_text=request.input_text,
+            output_text=answer,
             input_units=1,
             output_units=1,
             estimated_cost_usd=0.001,
@@ -181,7 +186,7 @@ def test_page_never_sends_or_logs_personal_details_from_evidence(client, app, ca
         page = client.get(f"/claims/{claim_number}")
     assert page.status_code == 200
 
-    planted = [r for r in gateway.requests if r.metadata["evidence_number"] == planted_number]
+    planted = [r for r in gateway.requests if f"[{planted_number}]" in r.input_text]
     assert planted, "The planted note never reached the summary builder."
     sent = " ".join(request.input_text for request in gateway.requests).lower()
     shown = summary_section(page.text).lower()
@@ -275,9 +280,12 @@ def test_summary_lines_drop_leading_migration_tags(client, app):
     assert "Renovation discovery statement: Statement: contractor found dark staining" in section
 
     for claim_number in seeded_claim_numbers(app):
-        _, summary = summary_for(app, claim_number, RecordingGateway())
+        gateway = RecordingGateway()
+        _, summary = summary_for(app, claim_number, gateway)
         for line in summary.about:
             assert "migration 2026-01-15]" not in line.text, line
+        for request in gateway.requests:
+            assert "migration 2026-01-15]" not in request.input_text, claim_number
 
 
 def test_only_a_leading_migration_tag_is_stripped():
