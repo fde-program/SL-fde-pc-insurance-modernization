@@ -273,6 +273,13 @@ html.js [data-disclosure-panel]:not(.is-open) { display: none; }
 .action-forms { display: grid; gap: var(--space-lg); }
 .action-forms form { display: grid; gap: var(--space-md); padding: var(--space-lg); border-radius: var(--radius-panel); background: var(--color-paper); color: var(--color-ink); }
 .permission-state { display: grid; gap: var(--space-2xs); margin-top: var(--space-2xl); padding: var(--space-lg); background: var(--color-info-soft); color: var(--color-ink); }
+.claim-summary { margin-top: var(--space-2xl); }
+.summary-banner { margin-bottom: var(--space-lg); padding: var(--space-md); background: var(--color-warning-soft); color: var(--color-ink); font-weight: 700; }
+.summary-part { padding: var(--space-lg) 0; border-top: 1px solid var(--color-rule); }
+.summary-part h3 { margin-bottom: var(--space-sm); }
+.summary-part ul { display: grid; gap: var(--space-xs); margin: 0; padding-left: var(--space-lg); }
+.summary-cite { font-family: var(--font-code); font-size: var(--text-sm); white-space: nowrap; }
+.summary-empty { color: var(--color-ink-2); }
 .evidence-ledger { display: grid; border-top: 1px solid var(--color-ink); }
 .evidence-entry { padding: var(--space-xl) 0; border-bottom: 1px solid var(--color-rule); }
 .evidence-entry > header { display: flex; align-items: start; justify-content: space-between; gap: var(--space-lg); }

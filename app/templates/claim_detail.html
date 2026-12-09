@@ -13,7 +13,7 @@
 </header>
 
 <section class="claim-survey" aria-label="Claim evidence line">
-  <div class="survey-block survey-block--coverage">
+  <div class="survey-block survey-block--coverage" id="coverage-snapshot">
     <div class="block-title-row"><h2>Coverage snapshot</h2><span class="generation-badge generation-badge--g{{ snapshot_view.generation }}">{% if snapshot_view.generation == 1 %}AS400 generation 1{% else %}Mirror generation 2{% endif %}</span></div>
     <p><a href="/policies/{{ claim.policy_number }}"><code>{{ claim.policy_number }}</code></a>, {{ claim.holder_name }}</p>
     <dl class="fact-grid fact-grid--compact">
@@ -29,6 +29,21 @@
     <p>{{ claim.summary }}</p>
     <dl class="fact-grid fact-grid--compact"><div><dt>Created</dt><dd>{{ claim.created_at }}</dd></div><div><dt>Verified evidence</dt><dd>{{ claim.verified_count }} of {{ claim.evidence|length }}</dd></div></dl>
   </div>
+</section>
+
+<section class="claim-summary" aria-labelledby="summary-title" data-claim-summary>
+  <div class="section-heading"><div><h2 id="summary-title">Claim summary</h2><p>Each line links to the record it comes from. The summary never recommends a decision or an amount; people decide claims.</p></div></div>
+  {% if claim_summary is none or claim_summary.fallback_used %}<p class="summary-banner" role="status">{{ summary_banner }}</p>{% endif %}
+  {% if claim_summary is not none %}
+  {% for part_title, part_lines in [("What the claim is about and what the evidence says", claim_summary.about), ("Coverage and limits", claim_summary.coverage), ("What is missing or unclear", claim_summary.gaps)] %}
+  <div class="summary-part">
+    <h3>{{ part_title }}</h3>
+    {% if part_lines %}<ul>{% for line in part_lines %}<li>{{ line.text }} <a class="summary-cite" href="#{{ line.source_id }}">{{ line.source_label }}</a></li>{% endfor %}</ul>{% else %}<p class="summary-empty">No evidence has been recorded yet.</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <p class="summary-empty">The summary could not be built. The records below are unaffected.</p>
+  {% endif %}
 </section>
 
 {% if 'transition_claim' in permissions or 'decide_claim' in permissions %}
