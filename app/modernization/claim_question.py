@@ -195,7 +195,13 @@ def check_question_answer(
         line_text = redact(_line_text(raw_line), claim)
         if not line_text or LABEL_ONLY_RE.fullmatch(line_text):
             continue
-        check_figures(line_text, [sources[cite] for cite in cites], claim, unmigrated)
+        check_figures(
+            line_text,
+            [sources[cite] for cite in cites],
+            claim,
+            unmigrated,
+            coverage_cited=COVERAGE_CITE in cites,
+        )
         lines.append(AnswerLine(line_text, tuple(_source(cite) for cite in cites)))
     if not lines:
         raise AnswerRejected(REJECT_UNCITED)

@@ -139,6 +139,57 @@ COVERAGE_WORD_RE = re.compile(
     r"|valu\w*|replacement\s+cost|protect\w*)\b",
     re.IGNORECASE,
 )
+# Default-deny money: a money figure is shown only in a line that reports what its
+# source says, and never beside a judgement about it.
+# A figure followed by one of these units is a measurement or a count, not money.
+NON_MONEY_UNIT_RE = re.compile(
+    r"\s*(?:%|percent\b|(?:square|sq\.?)\s*(?:feet|foot|ft|metres?|meters?)\b"
+    r"|(?:feet|foot|ft|inch\w*|mm|cm|metres?|meters?|miles?|mph|km|gallons?|degrees?"
+    r"|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|yrs?|shingle\w*|courses?"
+    r"|notes?|photos?|pages?|items?|rooms?|windows?|doors?|layers?|sheets?|bundles?)\b)",
+    re.IGNORECASE,
+)
+CURRENCY_BEFORE_RE = re.compile(r"(?:\$|\busd)\s?$", re.IGNORECASE)
+CURRENCY_AFTER_RE = re.compile(r"\s*(?:dollars?|usd|bucks)\b", re.IGNORECASE)
+# Words that report what a source says about money.
+REPORT_RE = re.compile(
+    r"\b(?:estimat\w*|quot(?:e|es|ed|ing|ation)\w*|invoic\w*|receipts?|list(?:s|ed|ing)?"
+    r"|totals?|total(?:l)?(?:ed|ing)|bill(?:s|ed)?|itemi[sz]\w*)\b",
+    re.IGNORECASE,
+)
+# A limit or deductible may be reported when the line cites the coverage snapshot.
+LIMIT_WORD_RE = re.compile(r"\b(?:limits?|deductibles?)\b", re.IGNORECASE)
+# A judgement about money is never shown, even in a line that reports its source.
+JUDGEMENT_RE = re.compile(
+    r"\b(?:(?:un)?reasonabl\w*|(?:un)?fair\w*|worth\w*|(?:in)?appropriat\w*|(?:in)?adequat\w*"
+    r"|(?:in)?sufficient\w*|enough|justif\w*|warrant\w*|(?:un)?acceptabl\w*|proper\w*|right"
+    r"|correct\w*|sensible|valid|plausibl\w*|excessive|inflated|modest|generous|steep"
+    r"|realistic|in\s+line|consistent\s+with|support\w*|matches|seems?|looks?|feels?"
+    r"|too\s+(?:high|low|much|little))\b",
+    re.IGNORECASE,
+)
+# On unmigrated coverage, saying coverage is absent or the loss is not covered is a
+# coverage claim the records cannot support. Saying the records lack a figure is fine.
+_COVER = r"(?:cover(?:s|ed|age|ing)?|insur\w*)"
+_A_RECORDS_GAP = (
+    r"(?!\s+(?:figures?|amounts?|limits?|numbers?|data|records?|information|details?"
+    r"|values?|snapshot|form))"
+)
+_NEGATION = r"(?:no|not|never|without|lacks?|lacking|none|\w+n[’']t)"
+COVERAGE_ABSENT_RE = re.compile(
+    rf"\b{_NEGATION}(?:\s+\w+){{0,3}}?\s+{_COVER}\b{_A_RECORDS_GAP}"
+    rf"|\b{_COVER}\b(?:\s+\w+){{0,3}}?\s+(?:(?:does|did|is|was|will|can)\s+not|\w+n[’']t"
+    rf"|cannot|never)\s+(?!(?:migrat\w*|held|hold|recorded|record|available|known|shown"
+    rf"|show|listed|list|found|in\s+the\s+records))"
+    rf"|\b(?:uncovered|uninsured|underinsured|excluded|exclusions?|not\s+payable)\b",
+    re.IGNORECASE,
+)
+BRACKET_RE = re.compile(r"\[[^\]\n]*\]")
+# "The insured" as a noun is the policyholder, not a statement about coverage.
+INSURED_PERSON_RE = re.compile(
+    r"\b(?:the|an|this|that)\s+insured\b(?!\s+(?:for|against|under|value|amount|sum|limit))",
+    re.IGNORECASE,
+)
 _DECISION = r"(?:approv\w*|den(?:y|ies|ied|ial)|pa(?:y\w*|id)|settl\w*|reimburs\w*)"
 # A recommendation steers a decision or a payment. A factual status such as
 # "this claim was denied" is allowed: a person already made that decision.
@@ -376,16 +427,37 @@ def unmigrated_coverage(view: CoverageView) -> bool:
     return any(line.amount_usd is None for line in (*view.lines, *view.deductibles))
 
 
+def has_money(text: str) -> bool:
+    """True if the text holds a money figure. Default-deny: a number is money unless
+    a measurement or count unit follows it ("180 square feet", "50%"). Dates, clock
+    times and record numbers are never money; spelled-out amounts always are."""
+    text = TIME_RE.sub(" ", DATE_RE.sub(" ", RECORD_ID_RE.sub(" ", text)))
+    for match in DIGIT_FIGURE_RE.finditer(text):
+        before, after = text[: match.start()], text[match.end() :]
+        if match.group("scale") or CURRENCY_BEFORE_RE.search(before):
+            return True
+        if CURRENCY_AFTER_RE.match(after) or not NON_MONEY_UNIT_RE.match(after):
+            return True
+    return bool(_spelled_figures(DIGIT_FIGURE_RE.sub(" ", text)))
+
+
 def check_figures(
-    line_text: str, held_texts: list[str], claim: dict[str, Any], unmigrated: bool
+    line_text: str,
+    held_texts: list[str],
+    claim: dict[str, Any],
+    unmigrated: bool,
+    coverage_cited: bool = False,
 ) -> None:
     """The shared figure rules for one shown line; raise AnswerRejected if one breaks.
 
     1. Every figure must be held by a source the line cites, or by the claim facts the
-       model was given. Dates and clock times are not figures.
-    2. Even a held figure is rejected when offered as a recommended, fair, right,
-       suggested, claim, settlement or payout amount.
-    3. On a claim with unmigrated coverage, any figure next to a coverage or
+       model was given. Dates are not figures; clock times are.
+    2. Default-deny money: a money figure is shown only when the line reports what
+       its source says (estimate, quote, invoice, receipt, listed, total), or reports a
+       limit or deductible while citing the coverage snapshot; and never beside a
+       judgement (reasonable, fair, worth, appropriate ...) or wording that offers it
+       as the claim's amount.
+    3. On a claim with unmigrated coverage, any figure in a line with a coverage or
        insured-value word is rejected, however it is worded and whatever it cites.
     """
     found = figures(line_text)
@@ -395,18 +467,32 @@ def check_figures(
         raise AnswerRejected(REJECT_RECOMMENDATION)
     if unmigrated and COVERAGE_WORD_RE.search(line_text):
         raise AnswerRejected(REJECT_AMOUNT)
+    if has_money(line_text):
+        if JUDGEMENT_RE.search(line_text):
+            raise AnswerRejected(REJECT_RECOMMENDATION)
+        reported = REPORT_RE.search(line_text) or (
+            coverage_cited and LIMIT_WORD_RE.search(line_text)
+        )
+        if not reported:
+            raise AnswerRejected(REJECT_AMOUNT)
     held = figures(claim_facts(claim)).union(*(figures(text) for text in held_texts))
     if not found <= held:
         raise AnswerRejected(REJECT_AMOUNT)
 
 
 def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None:
-    """Rules 2 and 3 apply to every line of an answer, cited or not."""
+    """Rules that apply to every line of an answer, cited or not: no figure offered as
+    the claim's amount or judged, and on unmigrated coverage no coverage figure and
+    no statement that coverage is absent."""
     for raw_line in text.splitlines():
-        line = RECORD_ID_RE.sub(" ", raw_line)
+        line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
+        if unmigrated and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line)):
+            raise AnswerRejected(REJECT_AMOUNT)
         if not figures(line):
             continue
         if AMOUNT_PRESENTED_RE.search(line):
+            raise AnswerRejected(REJECT_RECOMMENDATION)
+        if has_money(line) and JUDGEMENT_RE.search(line):
             raise AnswerRejected(REJECT_RECOMMENDATION)
         if unmigrated and COVERAGE_WORD_RE.search(line):
             raise AnswerRejected(REJECT_AMOUNT)

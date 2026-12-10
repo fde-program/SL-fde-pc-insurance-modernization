@@ -237,3 +237,68 @@ def test_summary_falls_back_instead_of_showing_an_amount(claim, claim_number, li
     shown = " ".join(entry.text for entry in (*summary.about, *summary.gaps))
     assert "fair amount" not in shown
     assert "250,000" not in shown
+
+
+# Default-deny amounts: a money figure is shown only when the line reports what its
+# source says (estimate, quote, invoice, receipt, listed, total), never with a judgement.
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "$4,800 would be reasonable [JVM-EV-260041]",
+        "The claim is worth $4,800 [JVM-EV-260041]",
+        "The $4,800 estimate is reasonable [JVM-EV-260041]",
+        "The estimate total of $4,800 looks fair [JVM-EV-260041]",
+        "The $4,800 quote seems appropriate [JVM-EV-260041]",
+        "$4,800 is in line with the damage [JVM-EV-260041]",
+        "Roof repairs come to $4,800 [JVM-EV-260041]",
+        "4,800 dollars covers the roof [JVM-EV-260041]",
+    ],
+)
+def test_a_money_figure_that_does_not_report_its_source_is_rejected(claim, line):
+    with pytest.raises(AnswerRejected):
+        check_model_answer(f"ABOUT:\n- {line}", claim())
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The repair estimate totals $4,800 [JVM-EV-260041]",
+        "The estimate lists an example total of $4,800 before deductible review [JVM-EV-260041]",
+        "The contractor quoted $4,800 for the roof [JVM-EV-260041]",
+    ],
+)
+def test_a_money_figure_reporting_its_source_is_shown(claim, line):
+    about, _ = check_model_answer(f"ABOUT:\n- {line}", claim())
+    assert len(about) == 1
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "There is no dwelling coverage [JVM-EV-250163]",
+        "The loss is not covered [JVM-EV-250163]",
+        "The house was uninsured for this loss [JVM-EV-250163]",
+        "Seepage damage isn't covered by the policy [JVM-EV-250163]",
+        "Coverage does not apply to long-standing damage [JVM-EV-250163]",
+    ],
+)
+def test_unmigrated_claim_summary_never_says_coverage_is_absent(claim, line):
+    with pytest.raises(AnswerRejected):
+        check_model_answer(f"ABOUT:\n- {line}", claim(DENIED_CLAIM))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The dwelling limit was not migrated, so the records do not hold it",
+        "The records here do not hold the insured amount",
+        "It is unclear when the seepage began",
+        "The insured did not report the leak until December",
+        "It is not known whether the insured reported it earlier",
+    ],
+)
+def test_unmigrated_claim_summary_may_state_the_records_gap(claim, line):
+    about, _ = check_model_answer(f"ABOUT:\n- {line} [JVM-EV-250163]", claim(DENIED_CLAIM))
+    assert [entry.text for entry in about] == [line]

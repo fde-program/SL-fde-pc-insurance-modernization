@@ -467,3 +467,60 @@ def test_sentinel_claim_page_never_shows_an_insured_value(client, app, answer):
 def test_amount_guard_still_shows_sourced_facts(app, answer, cite):
     (line,) = lines_for(app, f"- {answer} [{cite}]")
     assert line.text == answer
+
+
+# Default-deny amounts, shared with the summary.
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- $4,800 would be reasonable [JVM-EV-260041]",
+        "- The claim is worth $4,800 [JVM-EV-260041]",
+        "- The $4,800 estimate is reasonable [JVM-EV-260041]",
+        "- The dwelling limit of $420,000 is adequate for this loss [COVERAGE]",
+        "- Roof repairs come to $4,800 [JVM-EV-260041]",
+        "- The dwelling limit is $420,000 [JVM-EV-260041]",
+    ],
+)
+def test_money_figure_without_a_plain_source_report_is_rejected(app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The deductible is $2,500 [COVERAGE]",
+        "- The estimate totals $4,800, and the dwelling limit is $420,000 "
+        "[JVM-EV-260041] [COVERAGE]",
+    ],
+)
+def test_coverage_figures_citing_the_snapshot_are_shown(app, answer):
+    assert len(lines_for(app, answer)) == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- There is no dwelling coverage [JVM-EV-250163]",
+        "- The loss is not covered [JVM-EV-250163]",
+        "- The policy does not cover this seepage [COVERAGE]",
+    ],
+)
+def test_sentinel_claim_never_says_coverage_is_absent(client, app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer, SENTINEL_CLAIM)
+    app.state.model_gateway = ScriptedGateway(answer)
+    section = answer_section(ask(client, "Is the loss covered?", claim_number=SENTINEL_CLAIM).text)
+    assert ANSWER_FALLBACK_BANNER in section
+    assert answer.removeprefix("- ").split(" [")[0] not in section
+
+
+def test_sentinel_claim_may_say_the_records_do_not_hold_the_limit(app):
+    (line,) = lines_for(
+        app,
+        "- The records do not hold the dwelling limit for this claim [COVERAGE]",
+        SENTINEL_CLAIM,
+    )
+    assert line.text == "The records do not hold the dwelling limit for this claim"

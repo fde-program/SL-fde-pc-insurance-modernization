@@ -56,7 +56,10 @@ before anyone relies on it.
 
 **What we'd do.** Done in Week 1: a real three-part summary on the claim page,
 with that placeholder kept only as the clearly labelled backup when the model
-isn't available.
+isn't available. The checks on the model's answers are pattern rules that fall
+back to the non-AI view when they trip; they reduce the chance of a badly worded
+answer but can't rule it out, so a person still reads the evidence before
+deciding.
 
 ## 3. A storm morning: duplicate and changed partner reports
 
