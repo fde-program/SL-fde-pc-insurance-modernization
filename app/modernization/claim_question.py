@@ -8,11 +8,13 @@ Same rules as the claim summary (CLAUDE.md, docs/adr/0002-human-authority.md):
   the coverage snapshot. A question often draws on several notes ("what caused the
   damage?"), so a line may cite more than one, anywhere in the line; a line citing
   anything not on this claim is dropped.
-* Any recommendation to approve, deny or pay rejects the whole answer; an amount
-  is allowed only if one of the line's cited sources holds it. On a claim with an
-  unmigrated limit or deductible, any number next to "limit", "deductible" or
-  "coverage" is rejected, so the model can never put a figure on what the records
-  do not hold.
+* Any recommendation to approve, deny or pay rejects the whole answer, as does a
+  break of the shared figure rules (``claim_summary.check_figures``): every figure
+  must be held by one of the line's cited sources or the claim facts; no figure may
+  be offered as a recommended, fair, claim or settlement amount; and on a claim with
+  an unmigrated limit or deductible, no figure may sit with a coverage or
+  insured-value word, so the model can never put a figure on what the records do
+  not hold.
 * No key, an error, a timeout or a rejected answer falls back to the keyword
   evidence matches under a labeled banner.
 * The log line carries only claim number, model, cost, fallback and a short
@@ -32,16 +34,17 @@ from app.modernization.claim_summary import (
     COVERAGE_SOURCE_LABEL,
     EVIDENCE_NUMBER_RE,
     RECOMMENDATION_RE,
-    REJECT_AMOUNT,
     REJECT_RECOMMENDATION,
     REJECT_UNCITED,
     AnswerRejected,
-    _amounts,
+    check_every_line,
+    check_figures,
     coverage_lines,
     fallback_reason,
     model_input,
     redact,
     strip_migration_tag,
+    unmigrated_coverage,
 )
 from app.modernization.contracts import (
     EvidenceRetriever,
@@ -86,12 +89,6 @@ LEADING_MARK_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,;:])")
 # A line that only labels its citations, such as "Sources: [JVM-EV-1]", says nothing.
 LABEL_ONLY_RE = re.compile(r"(?:sources?|citations?|references?|evidence)\s*:?", re.IGNORECASE)
-# A figure next to a coverage word, in either order, or a spelled-out zero.
-COVERAGE_FIGURE_RE = re.compile(
-    r"\b(?:limit|deductible|coverage)\w*\b[^.\n]{0,40}?(?:\d|\bzero\b)"
-    r"|(?:\d|\bzero\b)[^.\n]{0,40}?\b(?:limit|deductible|coverage)",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,10 +125,6 @@ def clean_question(raw: str) -> str:
     if len(question) > QUESTION_MAX_CHARS:
         raise ValueError(f"Keep the question to {QUESTION_MAX_CHARS} characters or fewer.")
     return question
-
-
-def _unmigrated(view: CoverageView) -> bool:
-    return any(line.amount_usd is None for line in (*view.lines, *view.deductibles))
 
 
 def coverage_text(view: CoverageView) -> str:
@@ -183,14 +176,15 @@ def check_question_answer(
     * Any recommendation to approve, deny or pay rejects the whole answer.
     * A line is kept only if it cites at least one source and every evidence number
       it names, cited or not, is on this claim.
-    * A dollar amount must be held by one of the line's cited sources; any other
-      amount rejects the whole answer, as does a figure on unmigrated coverage.
+    * The shared figure rules (``check_figures``) apply to every line; a break
+      rejects the whole answer.
     """
     if RECOMMENDATION_RE.search(text):
         raise AnswerRejected(REJECT_RECOMMENDATION)
     sources = {item["evidence_number"]: item.get("body") or "" for item in claim["evidence"]}
     sources[COVERAGE_CITE] = coverage_text(view)
-    unmigrated = _unmigrated(view)
+    unmigrated = unmigrated_coverage(view)
+    check_every_line(text, claim, unmigrated)
     lines: list[AnswerLine] = []
     for raw_line in text.splitlines():
         cites = _cites(raw_line)
@@ -201,11 +195,7 @@ def check_question_answer(
         line_text = redact(_line_text(raw_line), claim)
         if not line_text or LABEL_ONLY_RE.fullmatch(line_text):
             continue
-        held = set().union(*(_amounts(sources[cite]) for cite in cites))
-        if not _amounts(line_text) <= held:
-            raise AnswerRejected(REJECT_AMOUNT)
-        if unmigrated and COVERAGE_FIGURE_RE.search(EVIDENCE_NUMBER_RE.sub("", line_text)):
-            raise AnswerRejected(REJECT_AMOUNT)
+        check_figures(line_text, [sources[cite] for cite in cites], claim, unmigrated)
         lines.append(AnswerLine(line_text, tuple(_source(cite) for cite in cites)))
     if not lines:
         raise AnswerRejected(REJECT_UNCITED)

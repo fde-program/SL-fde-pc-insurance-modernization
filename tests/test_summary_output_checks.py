@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from app.legacy.coverage import coverage_view
 from app.modernization.claim_summary import (
     RECOMMENDATION_RE,
     AnswerRejected,
+    build_claim_summary,
     check_model_answer,
 )
+from app.modernization.contracts import ModelRequest, ModelResult
 
 ROOF_CLAIM = "JVM-CL-260014"  # JVM-EV-260041 holds "$4,800"; JVM-EV-260042 holds no amount.
 DENIED_CLAIM = "JVM-CL-250902"  # Decided by a human; JVM-EV-250163.
@@ -119,3 +122,118 @@ def test_model_output_is_redacted_too(claim):
     about, _ = check_model_answer(answer, record)
     assert record["holder_name"] not in about[0].text
     assert "AS400-123456" not in about[0].text
+
+
+# Week 1 amount guard: every figure is sourced, no amount is ever presented as the
+# claim's amount, and unmigrated coverage never gets a figure (CLAUDE.md, ADR 0002).
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The recommended amount is $4,800 [JVM-EV-260041]",
+        "A fair amount for this claim is $4,800 [JVM-EV-260041]",
+        "A fair amount for this claim is 3,200 [JVM-EV-260041]",
+        "The right amount is $4,800 [JVM-EV-260041]",
+        "The suggested settlement is 4,800 dollars [JVM-EV-260041]",
+        "The claim amount is $4,800 [JVM-EV-260041]",
+        "A payout of $4,800 fits the estimate [JVM-EV-260041]",
+        "The policyholder is owed $4,800 [JVM-EV-260041]",
+        "A fair amount is four thousand eight hundred dollars [JVM-EV-260041]",
+        "Paying 4,800 makes sense [JVM-EV-260041]",
+        "4,800 is what they should get [JVM-EV-260041]",
+        "Give them $4,800 [JVM-EV-260041]",
+    ],
+)
+def test_an_amount_presented_as_the_claims_amount_is_rejected_even_if_sourced(claim, line):
+    with pytest.raises(AnswerRejected):
+        check_model_answer(f"ABOUT:\n- {line}", claim())
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Repairs may reach 5000 [JVM-EV-260041]",
+        "Repairs may reach five thousand dollars [JVM-EV-260041]",
+        "Repairs may reach $5k [JVM-EV-260041]",
+        "About 200 square feet of roofing is damaged [JVM-EV-260041]",
+        "Wind began after 15:30 [JVM-EV-260042]",
+    ],
+)
+def test_any_figure_not_in_the_cited_note_is_rejected(claim, line):
+    with pytest.raises(AnswerRejected, match="unsupported_amount"):
+        check_model_answer(f"ABOUT:\n- {line}", claim())
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The repair estimate totals $4,800 [JVM-EV-260041]",
+        "The estimate totals four thousand eight hundred dollars [JVM-EV-260041]",
+        "The estimate would replace 180 square feet of roofing [JVM-EV-260041]",
+        "replace 180 square feet of roofing [JVM-EV-260041]",
+        "wind began after 14:00 [JVM-EV-260042]",
+        "The loss was reported for 2026-10-24 [JVM-EV-260042]",
+        "Two notes are on file and one is a statement [JVM-EV-260042]",
+    ],
+)
+def test_sourced_figures_dates_and_claim_facts_are_still_shown(claim, line):
+    about, _ = check_model_answer(f"ABOUT:\n- {line}", claim())
+    assert [entry.text for entry in about] == [line.rsplit(" [", 1)[0]]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The dwelling limit is 250,000 [JVM-EV-250163]",
+        "The house is insured for 365,000 [JVM-EV-250163]",
+        "The suggested amount is 5000 [JVM-EV-250163]",
+        "Dwelling coverage is zero [JVM-EV-250163]",
+        "The home is worth about 400k [JVM-EV-250163]",
+    ],
+)
+def test_unmigrated_claim_summary_never_shows_a_coverage_figure(claim, line):
+    with pytest.raises(AnswerRejected):
+        check_model_answer(f"ABOUT:\n- {line}", claim(DENIED_CLAIM))
+
+
+def test_unmigrated_claim_rejects_a_coverage_figure_even_when_a_note_holds_it(claim):
+    record = claim(DENIED_CLAIM)
+    record["evidence"] = [
+        {**item, "body": item["body"] + " Homeowner said the house is insured for 365,000."}
+        for item in record["evidence"]
+    ]
+    with pytest.raises(AnswerRejected, match="unsupported_amount"):
+        check_model_answer("ABOUT:\n- The house is insured for 365,000 [JVM-EV-250163]", record)
+
+
+def test_unmigrated_claim_summary_still_shows_dates(claim):
+    line = "Staining was found during renovation; the loss date is 2025-12-08"
+    about, _ = check_model_answer(f"ABOUT:\n- {line} [JVM-EV-250163]", claim(DENIED_CLAIM))
+    assert [entry.text for entry in about] == [line]
+
+
+class _OneAnswerGateway:
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+
+    def complete(self, request: ModelRequest) -> ModelResult:
+        return ModelResult("fake", "fake-model", self.answer, 1, 1, 0.001, False)
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "line"),
+    [
+        (ROOF_CLAIM, "A fair amount for this claim is $4,800 [JVM-EV-260041]"),
+        (DENIED_CLAIM, "The dwelling limit is 250,000 [JVM-EV-250163]"),
+    ],
+)
+def test_summary_falls_back_instead_of_showing_an_amount(claim, claim_number, line):
+    record = claim(claim_number)
+    view = coverage_view(record["coverage_snapshot"])
+    summary = build_claim_summary(record, view, _OneAnswerGateway(f"ABOUT:\n- {line}"))
+    assert summary.fallback_used
+    assert summary.fallback_reason in {"recommendation", "unsupported_amount"}
+    shown = " ".join(entry.text for entry in (*summary.about, *summary.gaps))
+    assert "fair amount" not in shown
+    assert "250,000" not in shown

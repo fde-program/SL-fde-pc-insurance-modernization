@@ -7,8 +7,9 @@ Rules this module enforces (CLAUDE.md, docs/adr/0002-human-authority.md):
   unmigrated generation-1 limit is reported as a records gap, never as a number.
 * Every line cites the record it came from.
 * A model answer is checked before it is shown (``check_model_answer``); any
-  recommendation, unsupported amount, error or timeout falls back to the
-  labeled local summary.
+  recommendation, unsourced figure, figure offered as the claim's amount, coverage
+  figure on unmigrated coverage, error or timeout falls back to the labeled local
+  summary. ``check_figures`` holds the figure rules the claim question shares.
 * Logs carry only claim number, model, cost and whether the fallback was used.
 """
 
@@ -19,7 +20,7 @@ import re
 from decimal import Decimal
 from typing import Any
 
-from app.legacy.coverage import CoverageLine, CoverageView
+from app.legacy.coverage import CoverageLine, CoverageView, coverage_view
 from app.modernization.bedrock import BedrockUnavailable
 from app.modernization.contracts import ClaimSummary, ModelGateway, ModelRequest, SummaryLine
 from app.modernization.local_baseline import DeterministicSummaryGateway
@@ -73,8 +74,69 @@ EVIDENCE_NUMBER_RE = re.compile(r"JVM-EV-\d+")
 CITED_LINE_RE = re.compile(
     r"^\s*(?:[-*•]|\d+[.)])?\s*(?P<text>.*?)\s*\[(?P<cite>JVM-EV-\d+)\]\s*[.;]?\s*$"
 )
-AMOUNT_RE = re.compile(
-    r"\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s*(?:usd|dollars)\b|\busd\s?\d[\d,]*(?:\.\d+)?",
+# Figures (rule: every figure in a shown line is held by a source the line cites).
+# Record numbers such as JVM-EV-260041 and the redaction masks are not figures.
+RECORD_ID_RE = re.compile(r"\bJVM-[A-Z]{2}-\d+\b|\[[^\]\n]*removed\]", re.IGNORECASE)
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+# Dates say when, never how much, so they are not figures and stay allowed.
+DATE_RE = re.compile(
+    rf"\b\d{{4}}-\d{{2}}-\d{{2}}(?:T\d{{2}}:\d{{2}}(?::\d{{2}})?Z?)?\b"
+    rf"|\b{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s+\d{{4}})?\b"
+    rf"|\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}\b(?:,?\s+\d{{4}})?"
+    rf"|\b{_MONTH}\s+\d{{4}}\b",
+    re.IGNORECASE,
+)
+# A clock time is a figure like any other: "after 15:30" needs a source holding 15:30.
+TIME_RE = re.compile(r"\b(\d{1,2}):(\d{2})(?::\d{2})?\b")
+_SCALE_SUFFIX = {"k": 1000, "thousand": 1000, "million": 10**6, "mn": 10**6, "billion": 10**9}
+DIGIT_FIGURE_RE = re.compile(
+    r"(?P<num>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+    r"(?:\s*(?P<scale>k|thousand|million|mn|billion)\b)?",
+    re.IGNORECASE,
+)
+_UNITS = {
+    word: value
+    for value, word in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen "
+        "fourteen fifteen sixteen seventeen eighteen nineteen".split()
+    )
+}
+_TENS = {
+    word: 10 * (index + 2)
+    for index, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split())
+}
+_SCALES = {"hundred": 100, "thousand": 1000, "million": 10**6, "billion": 10**9}
+_CURRENCY_WORDS = {"dollar", "dollars", "usd", "bucks"}
+WORD_RE = re.compile(r"[a-z]+", re.IGNORECASE)
+# A spelled-out count such as "two notes" is not an amount; one to twelve count as a
+# figure only next to a currency word.
+_SMALL_COUNT = 12
+
+# Rule: even a sourced figure may not be offered as the claim's amount.
+_AMOUNT_NOUN = r"(?:amounts?|figures?|sums?|totals?|values?|payments?|payouts?|settlements?)"
+_AMOUNT_QUALIFIER = (
+    r"(?:recommend\w*|suggest\w*|propos\w*|advis\w*|fair(?:er|est)?|right|correct|proper"
+    r"|appropriate|reasonable|justified|warranted|claim|settlement|payout|payment|indemnity"
+    r"|final|agreed|approved|target|owed|payable)"
+)
+AMOUNT_PRESENTED_RE = re.compile(
+    rf"\b{_AMOUNT_QUALIFIER}\b(?:\s+\w+)?\s+{_AMOUNT_NOUN}\b"
+    rf"|\b{_AMOUNT_NOUN}\s+(?:to\s+(?:pay|award|offer|settle)|owed|due|payable|we\s+\w+"
+    rf"|that\s+should|should|would\s+be\s+fair)\b"
+    rf"|\b(?:settle\w*|payouts?|pay-outs?|award\w*|compensat\w*|reimburs\w*|indemnit\w*"
+    rf"|owed|entitled|deserv\w*|merits?)\b"
+    # A figure beside paying, giving or what someone should do is steering a payment.
+    rf"|\b(?:pay|pays|paying|paid|give|giving|offer\w*|grant\w*|receive|get|should|ought"
+    rf"|must)\b",
+    re.IGNORECASE,
+)
+# Rule: on a claim with unmigrated coverage, no figure may sit with a coverage word.
+COVERAGE_WORD_RE = re.compile(
+    r"\b(?:limit\w*|deductible\w*|cover\w*|insur\w*|dwelling\w*|polic\w*|worth"
+    r"|valu\w*|replacement\s+cost|protect\w*)\b",
     re.IGNORECASE,
 )
 _DECISION = r"(?:approv\w*|den(?:y|ies|ied|ial)|pa(?:y\w*|id)|settl\w*|reimburs\w*)"
@@ -229,15 +291,7 @@ def fallback_reason(exc: BaseException) -> str:
 
 def model_input(claim: dict[str, Any]) -> str:
     """The claim text a model receives: no name, address, location or case reference."""
-    lines = [
-        f"Claim {claim['claim_number']}",
-        f"Loss type: {claim.get('loss_type') or 'not recorded'}",
-        f"Incident date: {claim.get('incident_date') or 'not recorded'}",
-        f"Claim status: {claim.get('status') or 'not recorded'}",
-        f"Reported account: {claim.get('summary') or 'not recorded'}",
-        "",
-        "Evidence notes:",
-    ]
+    lines = [claim_facts(claim), "", "Evidence notes:"]
     for item in claim["evidence"]:
         body = strip_migration_tag(item.get("body") or "")
         lines.append(
@@ -247,27 +301,133 @@ def model_input(claim: dict[str, Any]) -> str:
     return redact("\n".join(lines), claim)
 
 
-def _amounts(text: str) -> set[Decimal]:
-    values = set()
-    for match in AMOUNT_RE.finditer(text):
-        digits = re.sub(r"[^\d.]", "", match.group(0)).rstrip(".")
-        if digits:
-            values.add(Decimal(digits))
+def _spelled_figures(text: str) -> set[Decimal]:
+    """Spelled-out numbers, such as "four thousand eight hundred dollars"."""
+    values: set[Decimal] = set()
+    words = [word.lower() for word in WORD_RE.findall(text)]
+    index = 0
+    while index < len(words):
+        start = index
+        total = current = 0
+        seen = big = False
+        while index < len(words):
+            word = words[index]
+            nxt = words[index + 1] if index + 1 < len(words) else ""
+            if word in _UNITS:
+                current += _UNITS[word]
+            elif word in _TENS:
+                current += _TENS[word]
+            elif word in _SCALES:
+                big = True
+                if _SCALES[word] == 100:
+                    current = (current or 1) * 100
+                else:
+                    total += (current or 1) * _SCALES[word]
+                    current = 0
+            elif word == "a" and nxt in _SCALES:
+                current = 1
+            elif word == "and" and seen and (nxt in _UNITS or nxt in _TENS):
+                pass
+            else:
+                break
+            seen = True
+            index += 1
+        if index == start:
+            index += 1
+            continue
+        value = total + current
+        currency = index < len(words) and words[index] in _CURRENCY_WORDS
+        if big or currency or value == 0 or value > _SMALL_COUNT:
+            values.add(Decimal(value))
     return values
 
 
+def figures(text: str) -> set[Decimal | str]:
+    """Every figure in the text: "$4,800", "4800", "4.8k" and "four thousand eight
+    hundred" are all 4800, and a clock time is kept as "14:00". Dates and record
+    numbers such as JVM-EV-260041 are not figures."""
+    text = DATE_RE.sub(" ", RECORD_ID_RE.sub(" ", text))
+    values: set[Decimal | str] = {f"{int(hour)}:{minute}" for hour, minute in TIME_RE.findall(text)}
+    text = TIME_RE.sub(" ", text)
+    for match in DIGIT_FIGURE_RE.finditer(text):
+        value = Decimal(match.group("num").replace(",", ""))
+        scale = (match.group("scale") or "").lower()
+        values.add(value * _SCALE_SUFFIX[scale] if scale else value)
+    without_digits = DIGIT_FIGURE_RE.sub(" ", text)
+    values |= _spelled_figures(without_digits)
+    return values
+
+
+def claim_facts(claim: dict[str, Any]) -> str:
+    """The claim details a model is given, ahead of the evidence notes."""
+    return "\n".join(
+        [
+            f"Claim {claim['claim_number']}",
+            f"Loss type: {claim.get('loss_type') or 'not recorded'}",
+            f"Incident date: {claim.get('incident_date') or 'not recorded'}",
+            f"Claim status: {claim.get('status') or 'not recorded'}",
+            f"Reported account: {claim.get('summary') or 'not recorded'}",
+        ]
+    )
+
+
+def unmigrated_coverage(view: CoverageView) -> bool:
+    """True when a coverage limit or deductible on this claim was not migrated."""
+    return any(line.amount_usd is None for line in (*view.lines, *view.deductibles))
+
+
+def check_figures(
+    line_text: str, held_texts: list[str], claim: dict[str, Any], unmigrated: bool
+) -> None:
+    """The shared figure rules for one shown line; raise AnswerRejected if one breaks.
+
+    1. Every figure must be held by a source the line cites, or by the claim facts the
+       model was given. Dates and clock times are not figures.
+    2. Even a held figure is rejected when offered as a recommended, fair, right,
+       suggested, claim, settlement or payout amount.
+    3. On a claim with unmigrated coverage, any figure next to a coverage or
+       insured-value word is rejected, however it is worded and whatever it cites.
+    """
+    found = figures(line_text)
+    if not found:
+        return
+    if AMOUNT_PRESENTED_RE.search(line_text):
+        raise AnswerRejected(REJECT_RECOMMENDATION)
+    if unmigrated and COVERAGE_WORD_RE.search(line_text):
+        raise AnswerRejected(REJECT_AMOUNT)
+    held = figures(claim_facts(claim)).union(*(figures(text) for text in held_texts))
+    if not found <= held:
+        raise AnswerRejected(REJECT_AMOUNT)
+
+
+def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None:
+    """Rules 2 and 3 apply to every line of an answer, cited or not."""
+    for raw_line in text.splitlines():
+        line = RECORD_ID_RE.sub(" ", raw_line)
+        if not figures(line):
+            continue
+        if AMOUNT_PRESENTED_RE.search(line):
+            raise AnswerRejected(REJECT_RECOMMENDATION)
+        if unmigrated and COVERAGE_WORD_RE.search(line):
+            raise AnswerRejected(REJECT_AMOUNT)
+
+
 def check_model_answer(
-    text: str, claim: dict[str, Any]
+    text: str, claim: dict[str, Any], view: CoverageView | None = None
 ) -> tuple[tuple[SummaryLine, ...], tuple[SummaryLine, ...]]:
     """Apply the output rules; return (about, unclear) lines or raise AnswerRejected.
 
     * Any recommendation to approve, deny or pay rejects the whole answer.
     * A line is kept only if it cites exactly one evidence number on this claim.
-    * A dollar amount is allowed only if the cited note holds that same amount;
-      any other amount rejects the whole answer.
+    * The figure rules in ``check_figures`` apply to every line; a break rejects the
+      whole answer.
     """
     if RECOMMENDATION_RE.search(text):
         raise AnswerRejected(REJECT_RECOMMENDATION)
+    if view is None:
+        view = coverage_view(claim["coverage_snapshot"])
+    unmigrated = unmigrated_coverage(view)
+    check_every_line(text, claim, unmigrated)
     bodies = {item["evidence_number"]: item.get("body") or "" for item in claim["evidence"]}
     about: list[SummaryLine] = []
     unclear: list[SummaryLine] = []
@@ -289,8 +449,7 @@ def check_model_answer(
         line_text = redact(match.group("text").strip(), claim)
         if not line_text:
             continue
-        if not _amounts(line_text) <= _amounts(bodies[cite]):
-            raise AnswerRejected(REJECT_AMOUNT)
+        check_figures(line_text, [bodies[cite]], claim, unmigrated)
         target.append(SummaryLine(line_text, cite, cite))
     if not about:
         raise AnswerRejected(REJECT_UNCITED)
@@ -298,7 +457,7 @@ def check_model_answer(
 
 
 def _model_summary(
-    claim: dict[str, Any], gateway: ModelGateway
+    claim: dict[str, Any], view: CoverageView, gateway: ModelGateway
 ) -> tuple[tuple[SummaryLine, ...], tuple[SummaryLine, ...], str, float, str]:
     model = "none"
     cost = 0.0
@@ -314,7 +473,7 @@ def _model_summary(
             )
         )
         model, cost = result.model, result.estimated_cost_usd
-        about, unclear = check_model_answer(result.output_text, claim)
+        about, unclear = check_model_answer(result.output_text, claim, view)
         return about, unclear, model, cost, "error" if result.fallback_used else "none"
     except Exception as exc:  # Errors, timeouts and rejected answers all fall back.
         about, local_model, _, _ = _evidence_lines(claim, DeterministicSummaryGateway())
@@ -339,7 +498,7 @@ def build_claim_summary(
         except Exception:  # The local baseline must never break the page either.
             about, model, cost, reason = (), "none", 0.0, "error"
     else:
-        about, unclear, model, cost, reason = _model_summary(claim, gateway)
+        about, unclear, model, cost, reason = _model_summary(claim, view, gateway)
     summary = ClaimSummary(
         claim_number=claim["claim_number"],
         about=about,

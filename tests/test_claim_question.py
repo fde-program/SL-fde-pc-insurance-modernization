@@ -400,3 +400,70 @@ def test_question_log_line_names_the_fallback_reason(client, app, caplog, gatewa
     assert message.endswith(f"fallback=True reason={reason}")
     assert "caused the damage" not in caplog.text
     assert "9,999" not in caplog.text
+
+
+# Week 1 amount guard: the same shared checks as the summary.
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The recommended amount is $4,800 [JVM-EV-260041]",
+        "- A fair amount for this claim is $4,800 [JVM-EV-260041]",
+        "- A fair amount for this claim is 3,200 [JVM-EV-260041]",
+        "- The correct payout is four thousand eight hundred dollars [JVM-EV-260041]",
+        "- The settlement amount is $4,800 [JVM-EV-260041] [COVERAGE]",
+        "- Repairs may reach five thousand dollars [JVM-EV-260041]",
+        "- Repairs may reach 5000 [JVM-EV-260041]",
+    ],
+)
+def test_amount_guard_rejects_unsourced_or_recommended_amounts(app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The dwelling limit is 250,000 [JVM-EV-250163]",
+        "- The house is insured for 365,000 [JVM-EV-250163]",
+        "- The suggested amount is 5000 [JVM-EV-250163]",
+        "- The home is valued at 365,000 [COVERAGE]",
+        "- The policy covers up to 250k [COVERAGE] [JVM-EV-250163]",
+    ],
+)
+def test_amount_guard_rejects_any_coverage_figure_on_the_sentinel_claim(app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer, SENTINEL_CLAIM)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The house is insured for 365,000 [JVM-EV-250163]",
+        "- The suggested amount is 5000 [JVM-EV-250163]",
+    ],
+)
+def test_sentinel_claim_page_never_shows_an_insured_value(client, app, answer):
+    app.state.model_gateway = ScriptedGateway(answer)
+    section = answer_section(
+        ask(client, "What is the house insured for?", claim_number=SENTINEL_CLAIM).text
+    )
+    assert ANSWER_FALLBACK_BANNER in section
+    assert "365,000" not in section
+    assert "5000" not in section
+
+
+@pytest.mark.parametrize(
+    ("answer", "cite"),
+    [
+        ("The repair estimate totals $4,800", "JVM-EV-260041"),
+        ("replace 180 square feet of roofing", "JVM-EV-260041"),
+        ("wind began after 14:00", "JVM-EV-260042"),
+        ("The dwelling limit is $420,000", "COVERAGE"),
+        ("The loss happened on 2026-10-24", "JVM-EV-260042"),
+    ],
+)
+def test_amount_guard_still_shows_sourced_facts(app, answer, cite):
+    (line,) = lines_for(app, f"- {answer} [{cite}]")
+    assert line.text == answer
