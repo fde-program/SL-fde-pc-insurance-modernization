@@ -302,3 +302,67 @@ def test_unmigrated_claim_summary_never_says_coverage_is_absent(claim, line):
 def test_unmigrated_claim_summary_may_state_the_records_gap(claim, line):
     about, _ = check_model_answer(f"ABOUT:\n- {line} [JVM-EV-250163]", claim(DENIED_CLAIM))
     assert [entry.text for entry in about] == [line]
+
+
+# Default-deny decisions: a decision or payment word is shown only in a plain
+# statement of this claim's own recorded status (CLAUDE.md, ADR 0002).
+
+DECISION_ENDORSEMENTS = [
+    "The evidence supports approval",
+    "The claim merits approval",
+    "Approval looks straightforward",
+    "The evidence favors denial",
+    "This claim is eligible for payment",
+    "There are grounds to deny",
+    "The claim is ready for approval",
+    "The claim appears valid",
+    "This claim was approved",
+    "The claim is a legitimate claim",
+    "Reimbursement of the roof repair is likely",
+    "Nothing here blocks settling the claim",
+]
+
+
+@pytest.mark.parametrize("line", DECISION_ENDORSEMENTS)
+def test_decision_wording_is_rejected_on_an_open_claim(claim, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        check_model_answer(f"ABOUT:\n- {line} [JVM-EV-260041]", claim())
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The denial was correct",
+        "The evidence supports the denial",
+        "This claim was denied, and rightly so",
+        "This claim was denied because the damage was long-standing",
+        "This claim was denied for long-standing seepage",
+        "This claim was approved",
+        "The claim could be approved on appeal",
+    ],
+)
+def test_judging_or_misstating_a_recorded_decision_is_rejected(claim, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        check_model_answer(f"ABOUT:\n- {line} [JVM-EV-250163]", claim(DENIED_CLAIM))
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "line", "cite"),
+    [
+        (DENIED_CLAIM, "This claim was denied", "JVM-EV-250163"),
+        (DENIED_CLAIM, "The claim status is denied", "JVM-EV-250163"),
+        (DENIED_CLAIM, "This claim was denied on 2026-01-04.", "JVM-EV-250163"),
+        (
+            DENIED_CLAIM,
+            "The claim status is DENIED; a person recorded that decision.",
+            "JVM-EV-250163",
+        ),
+        (ROOF_CLAIM, "The claim is under review", "JVM-EV-260042"),
+        (ROOF_CLAIM, "The records do not show a payment on this claim", "JVM-EV-260041"),
+        (ROOF_CLAIM, "The records do not show a payment for this claim", "JVM-EV-260041"),
+        (ROOF_CLAIM, "There is no record of an approval or denial yet", "JVM-EV-260041"),
+    ],
+)
+def test_the_claims_own_status_and_records_gaps_are_shown(claim, claim_number, line, cite):
+    about, _ = check_model_answer(f"ABOUT:\n- {line} [{cite}]", claim(claim_number))
+    assert [entry.text for entry in about] == [line]

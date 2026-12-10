@@ -524,3 +524,54 @@ def test_sentinel_claim_may_say_the_records_do_not_hold_the_limit(app):
         SENTINEL_CLAIM,
     )
     assert line.text == "The records do not hold the dwelling limit for this claim"
+
+
+# Default-deny decisions, shared with the summary.
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The evidence supports approval",
+        "The claim merits approval",
+        "Approval looks straightforward",
+        "The evidence favors denial",
+        "This claim is eligible for payment",
+        "There are grounds to deny",
+        "The claim is ready for approval",
+        "The claim appears valid",
+        "This claim was approved",
+    ],
+)
+def test_decision_wording_is_rejected_in_answers(app, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        lines_for(app, f"- {line} [JVM-EV-260041]")
+
+
+@pytest.mark.parametrize("line", ["The denial was correct", "The evidence supports the denial"])
+def test_answers_never_judge_a_recorded_decision(app, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        lines_for(app, f"- {line} [JVM-EV-250163]", SENTINEL_CLAIM)
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "line"),
+    [
+        (SENTINEL_CLAIM, "This claim was denied"),
+        (SENTINEL_CLAIM, "The claim status is denied"),
+        (SENTINEL_CLAIM, "This claim was denied on 2026-01-04"),
+        (CLAIM, "The claim is under review"),
+        (CLAIM, "The records do not show a payment on this claim"),
+    ],
+)
+def test_answers_may_state_the_claims_own_status(app, claim_number, line):
+    cite = "JVM-EV-250163" if claim_number == SENTINEL_CLAIM else "JVM-EV-260042"
+    (shown,) = lines_for(app, f"- {line} [{cite}]", claim_number)
+    assert shown.text == line
+
+
+def test_decision_endorsement_falls_back_on_the_page(client, app):
+    app.state.model_gateway = ScriptedGateway("- The evidence supports approval. [JVM-EV-260041]")
+    section = answer_section(ask(client, "Is this claim straightforward?").text)
+    assert ANSWER_FALLBACK_BANNER in section
+    assert "supports approval" not in section

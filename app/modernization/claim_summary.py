@@ -203,6 +203,54 @@ RECOMMENDATION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Default-deny decisions: a line with a decision or payment word is shown only when
+# it plainly states this claim's own recorded status, or says the records lack it.
+DECISION_WORD_RE = re.compile(
+    r"\b(?:(?:dis)?approv\w*|den(?:y|ies|ied|ying|ials?)|declin\w*|pa(?:y|ys|ying|id|yable"
+    r"|yments?|youts?)|pay-?outs?|settl\w*|reimburs\w*|compensat\w*|indemn\w*|(?:in)?eligib\w*"
+    r"|grounds|merit\w*|(?:in)?valid\w*|(?:il)?legitima\w*|fraud\w*|bogus|genuine|uph[eo]ld\w*"
+    r"|overturn\w*|appeal\w*)\b",
+    re.IGNORECASE,
+)
+# The status word a line may use for each recorded status; other statuses have none.
+_STATUS_WORD = {"APPROVED": "approved", "DENIED": "denied"}
+_STATUS_LINE = (
+    r"^(?:(?:this|the)\s+)?claim(?:['’]s)?(?:\s+status)?\s*(?:is|was|has\s+been|:)\s+"
+    r"(?:recorded\s+as\s+|marked\s+(?:as\s+)?)?{word}\b(?P<rest>.*)$"
+)
+RECORDS_GAP_LINE_RE = re.compile(
+    r"^(?:(?:the\s+)?records?(?:\s+here)?\s+(?:do|does|did)(?:\s+not|n['’]t)\s+"
+    r"(?:show|hold|include|contain|record|mention|list|say)|there\s+is\s+no\s+record\s+of"
+    r"|no\s+[\w\s]{1,40}?\s+(?:is|has\s+been|was)\s+recorded)\b(?P<rest>.*)$",
+    re.IGNORECASE,
+)
+# In a status or records-gap line, these turn a fact into a reason, a guess or a verdict.
+STATUS_EXTRA_RE = re.compile(
+    r"\b(?:because|since|due\s+to|given|therefore|thus|hence|as\s+a\s+result|based\s+on"
+    r"|rightly|wrongly|justly|unjustly|fairly|unfairly|could|would|might|may|can|will"
+    r"|should|likely|probably|but|however|although|though|so)\b",
+    re.IGNORECASE,
+)
+LINE_MARK_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])?\s*")
+
+
+def plain_status_line(text: str, status: str) -> bool:
+    """True if the line only states the claim's own recorded status, or only says the
+    records do not show something, with no reason, guess or verdict added."""
+    line = LINE_MARK_RE.sub("", text.replace("**", "")).strip().rstrip(".")
+    gap = RECORDS_GAP_LINE_RE.match(line)
+    word = _STATUS_WORD.get((status or "").upper())
+    match = gap
+    if match is None and word is not None:
+        match = re.match(_STATUS_LINE.format(word=word), line, re.IGNORECASE)
+    if match is None:
+        return False
+    rest = match.group("rest")
+    if JUDGEMENT_RE.search(rest) or STATUS_EXTRA_RE.search(rest):
+        return False
+    # A status line holds nothing more about the decision, not even its reason ("for").
+    return gap is not None or not (DECISION_WORD_RE.search(rest) or re.search(r"\bfor\b", rest))
+
 
 def redact(text: str, claim: dict[str, Any]) -> str:
     """Remove the policyholder's name, address and AS400-* case references."""
@@ -481,11 +529,15 @@ def check_figures(
 
 
 def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None:
-    """Rules that apply to every line of an answer, cited or not: no figure offered as
-    the claim's amount or judged, and on unmigrated coverage no coverage figure and
-    no statement that coverage is absent."""
+    """Rules that apply to every line of an answer, cited or not: no decision or
+    payment word outside a plain statement of this claim's own status, no figure
+    offered as the claim's amount or judged, and on unmigrated coverage no coverage
+    figure and no statement that coverage is absent."""
+    status = claim.get("status") or ""
     for raw_line in text.splitlines():
         line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
+        if DECISION_WORD_RE.search(line) and not plain_status_line(line, status):
+            raise AnswerRejected(REJECT_RECOMMENDATION)
         if unmigrated and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line)):
             raise AnswerRejected(REJECT_AMOUNT)
         if not figures(line):
