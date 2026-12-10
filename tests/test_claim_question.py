@@ -575,3 +575,37 @@ def test_decision_endorsement_falls_back_on_the_page(client, app):
     section = answer_section(ask(client, "Is this claim straightforward?").text)
     assert ANSWER_FALLBACK_BANNER in section
     assert "supports approval" not in section
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The adjuster should grant this claim",
+        "This claim should move forward",
+        "The claim was rejected",
+        "The claim has been accepted",
+    ],
+)
+def test_answers_never_direct_or_state_a_claim_decision(app, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        lines_for(app, f"- {line} [JVM-EV-260041]")
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "answer", "shown"),
+    [
+        (
+            SENTINEL_CLAIM,
+            "- The dwelling limit must be checked in the archived Polaris form [COVERAGE]",
+            "The dwelling limit must be checked in the archived Polaris form",
+        ),
+        (
+            CLAIM,
+            "- The note was rejected in review [JVM-EV-260041]",
+            "The note was rejected in review",
+        ),
+    ],
+)
+def test_answers_may_say_what_records_to_check(app, claim_number, answer, shown):
+    (line,) = lines_for(app, answer, claim_number)
+    assert line.text == shown

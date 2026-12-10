@@ -39,6 +39,7 @@ from app.modernization.claim_summary import (
     AnswerRejected,
     check_every_line,
     check_figures,
+    check_shown_line,
     coverage_lines,
     fallback_reason,
     model_input,
@@ -195,6 +196,7 @@ def check_question_answer(
         line_text = redact(_line_text(raw_line), claim)
         if not line_text or LABEL_ONLY_RE.fullmatch(line_text):
             continue
+        check_shown_line(line_text)
         check_figures(
             line_text,
             [sources[cite] for cite in cites],

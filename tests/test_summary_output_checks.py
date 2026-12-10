@@ -366,3 +366,41 @@ def test_judging_or_misstating_a_recorded_decision_is_rejected(claim, line):
 def test_the_claims_own_status_and_records_gaps_are_shown(claim, claim_number, line, cite):
     about, _ = check_model_answer(f"ABOUT:\n- {line} [{cite}]", claim(claim_number))
     assert [entry.text for entry in about] == [line]
+
+
+# Directives and claim-level grant/accept/reject are decisions too.
+
+DIRECTIVES_AND_CLAIM_DECISIONS = [
+    "The adjuster should grant this claim",
+    "This claim should move forward",
+    "The claim was rejected",
+    "The claim must be closed",
+    "The adjuster needs to sign off on this",
+    "This claim ought to proceed",
+    "The claim has been accepted",
+    "Accepting the claim is reasonable",
+]
+
+
+@pytest.mark.parametrize("line", DIRECTIVES_AND_CLAIM_DECISIONS)
+def test_directives_and_claim_decisions_are_rejected(claim, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        check_model_answer(f"ABOUT:\n- {line} [JVM-EV-260041]", claim())
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "line", "cite"),
+    [
+        (ROOF_CLAIM, "The note was rejected in review", "JVM-EV-260041"),
+        (ROOF_CLAIM, "The sheathing should be checked, as the estimate says", "JVM-EV-260041"),
+        (ROOF_CLAIM, "The wind timing must be confirmed with the caller", "JVM-EV-260042"),
+        (
+            DENIED_CLAIM,
+            "The dwelling limit must be checked in the archived Polaris form",
+            "JVM-EV-250163",
+        ),
+    ],
+)
+def test_checking_records_and_note_reviews_are_shown(claim, claim_number, line, cite):
+    about, _ = check_model_answer(f"ABOUT:\n- {line} [{cite}]", claim(claim_number))
+    assert [entry.text for entry in about] == [line]

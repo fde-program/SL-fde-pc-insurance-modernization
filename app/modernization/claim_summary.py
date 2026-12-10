@@ -231,6 +231,36 @@ STATUS_EXTRA_RE = re.compile(
     r"|should|likely|probably|but|however|although|though|so)\b",
     re.IGNORECASE,
 )
+# Grant, accept and reject are decisions when the claim itself is granted, accepted or
+# rejected; "the note was rejected in review" is about evidence and stays allowed.
+CLAIM_DECISION_RE = re.compile(
+    r"(?<!\bon )(?<!\bfor )(?<!\bof )(?<!\bin )(?<!\bto )\b(?:the|this)\s+claim\s+"
+    r"(?:\w+\s+){0,4}?(?:grant|accept|reject)\w*"
+    r"|\b(?:grant|accept|reject)\w*\s+(?:the\s+|this\s+)?claim\b",
+    re.IGNORECASE,
+)
+# Telling a person or the claim what should, must or ought to happen is steering, unless
+# what must happen is checking the records ("must be checked in the Polaris form").
+DIRECTIVE_RE = re.compile(
+    r"\b(?:should|must|ought\s+to|needs?\s+to|has\s+to|have\s+to|had\s+better)\b"
+    r"(?:\s+not)?(?:\s+(?:first|still|also|now|only|really))?\s+(?P<action>(?:be\s+)?\w+)",
+    re.IGNORECASE,
+)
+RECORDS_CHECK_RE = re.compile(
+    r"(?:be\s+)?(?:re)?(?:check(?:ed)?|verif(?:y|ied)|confirm(?:ed)?|request(?:ed)?"
+    r"|obtain(?:ed)?|retriev(?:e|ed)|compare(?:d)?|look(?:ed)?|pull(?:ed)?|inspect(?:ed)?)",
+    re.IGNORECASE,
+)
+
+
+def directs_an_outcome(line: str) -> bool:
+    """True if the line says what should happen, other than checking the records."""
+    return any(
+        not RECORDS_CHECK_RE.fullmatch(match.group("action"))
+        for match in DIRECTIVE_RE.finditer(line)
+    )
+
+
 LINE_MARK_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])?\s*")
 
 
@@ -528,15 +558,25 @@ def check_figures(
         raise AnswerRejected(REJECT_AMOUNT)
 
 
+def check_shown_line(line_text: str) -> None:
+    """Wording rules for a line that will be shown: it may not say what should, must
+    or ought to happen, other than checking the records. Uncited lines are dropped
+    unseen, so this applies only to the lines a person reads."""
+    if directs_an_outcome(line_text):
+        raise AnswerRejected(REJECT_RECOMMENDATION)
+
+
 def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None:
     """Rules that apply to every line of an answer, cited or not: no decision or
-    payment word outside a plain statement of this claim's own status, no figure
-    offered as the claim's amount or judged, and on unmigrated coverage no coverage
-    figure and no statement that coverage is absent."""
+    payment word (or a granted, accepted or rejected claim) outside a plain statement
+    of this claim's own status, no figure offered as the claim's amount or judged,
+    and on unmigrated coverage no coverage figure and no statement that coverage is
+    absent."""
     status = claim.get("status") or ""
     for raw_line in text.splitlines():
         line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
-        if DECISION_WORD_RE.search(line) and not plain_status_line(line, status):
+        decision = DECISION_WORD_RE.search(line) or CLAIM_DECISION_RE.search(line)
+        if decision and not plain_status_line(line, status):
             raise AnswerRejected(REJECT_RECOMMENDATION)
         if unmigrated and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line)):
             raise AnswerRejected(REJECT_AMOUNT)
@@ -587,6 +627,7 @@ def check_model_answer(
         line_text = redact(match.group("text").strip(), claim)
         if not line_text:
             continue
+        check_shown_line(line_text)
         check_figures(line_text, [bodies[cite]], claim, unmigrated)
         target.append(SummaryLine(line_text, cite, cite))
     if not about:
