@@ -400,3 +400,212 @@ def test_question_log_line_names_the_fallback_reason(client, app, caplog, gatewa
     assert message.endswith(f"fallback=True reason={reason}")
     assert "caused the damage" not in caplog.text
     assert "9,999" not in caplog.text
+
+
+# Week 1 amount guard: the same shared checks as the summary.
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The recommended amount is $4,800 [JVM-EV-260041]",
+        "- A fair amount for this claim is $4,800 [JVM-EV-260041]",
+        "- A fair amount for this claim is 3,200 [JVM-EV-260041]",
+        "- The correct payout is four thousand eight hundred dollars [JVM-EV-260041]",
+        "- The settlement amount is $4,800 [JVM-EV-260041] [COVERAGE]",
+        "- Repairs may reach five thousand dollars [JVM-EV-260041]",
+        "- Repairs may reach 5000 [JVM-EV-260041]",
+    ],
+)
+def test_amount_guard_rejects_unsourced_or_recommended_amounts(app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The dwelling limit is 250,000 [JVM-EV-250163]",
+        "- The house is insured for 365,000 [JVM-EV-250163]",
+        "- The suggested amount is 5000 [JVM-EV-250163]",
+        "- The home is valued at 365,000 [COVERAGE]",
+        "- The policy covers up to 250k [COVERAGE] [JVM-EV-250163]",
+    ],
+)
+def test_amount_guard_rejects_any_coverage_figure_on_the_sentinel_claim(app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer, SENTINEL_CLAIM)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The house is insured for 365,000 [JVM-EV-250163]",
+        "- The suggested amount is 5000 [JVM-EV-250163]",
+    ],
+)
+def test_sentinel_claim_page_never_shows_an_insured_value(client, app, answer):
+    app.state.model_gateway = ScriptedGateway(answer)
+    section = answer_section(
+        ask(client, "What is the house insured for?", claim_number=SENTINEL_CLAIM).text
+    )
+    assert ANSWER_FALLBACK_BANNER in section
+    assert "365,000" not in section
+    assert "5000" not in section
+
+
+@pytest.mark.parametrize(
+    ("answer", "cite"),
+    [
+        ("The repair estimate totals $4,800", "JVM-EV-260041"),
+        ("replace 180 square feet of roofing", "JVM-EV-260041"),
+        ("wind began after 14:00", "JVM-EV-260042"),
+        ("The dwelling limit is $420,000", "COVERAGE"),
+        ("The loss happened on 2026-10-24", "JVM-EV-260042"),
+    ],
+)
+def test_amount_guard_still_shows_sourced_facts(app, answer, cite):
+    (line,) = lines_for(app, f"- {answer} [{cite}]")
+    assert line.text == answer
+
+
+# Default-deny amounts, shared with the summary.
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- $4,800 would be reasonable [JVM-EV-260041]",
+        "- The claim is worth $4,800 [JVM-EV-260041]",
+        "- The $4,800 estimate is reasonable [JVM-EV-260041]",
+        "- The dwelling limit of $420,000 is adequate for this loss [COVERAGE]",
+        "- Roof repairs come to $4,800 [JVM-EV-260041]",
+        "- The dwelling limit is $420,000 [JVM-EV-260041]",
+    ],
+)
+def test_money_figure_without_a_plain_source_report_is_rejected(app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The deductible is $2,500 [COVERAGE]",
+        "- The estimate totals $4,800, and the dwelling limit is $420,000 "
+        "[JVM-EV-260041] [COVERAGE]",
+    ],
+)
+def test_coverage_figures_citing_the_snapshot_are_shown(app, answer):
+    assert len(lines_for(app, answer)) == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- There is no dwelling coverage [JVM-EV-250163]",
+        "- The loss is not covered [JVM-EV-250163]",
+        "- The policy does not cover this seepage [COVERAGE]",
+    ],
+)
+def test_sentinel_claim_never_says_coverage_is_absent(client, app, answer):
+    with pytest.raises(AnswerRejected):
+        lines_for(app, answer, SENTINEL_CLAIM)
+    app.state.model_gateway = ScriptedGateway(answer)
+    section = answer_section(ask(client, "Is the loss covered?", claim_number=SENTINEL_CLAIM).text)
+    assert ANSWER_FALLBACK_BANNER in section
+    assert answer.removeprefix("- ").split(" [")[0] not in section
+
+
+def test_sentinel_claim_may_say_the_records_do_not_hold_the_limit(app):
+    (line,) = lines_for(
+        app,
+        "- The records do not hold the dwelling limit for this claim [COVERAGE]",
+        SENTINEL_CLAIM,
+    )
+    assert line.text == "The records do not hold the dwelling limit for this claim"
+
+
+# Default-deny decisions, shared with the summary.
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The evidence supports approval",
+        "The claim merits approval",
+        "Approval looks straightforward",
+        "The evidence favors denial",
+        "This claim is eligible for payment",
+        "There are grounds to deny",
+        "The claim is ready for approval",
+        "The claim appears valid",
+        "This claim was approved",
+    ],
+)
+def test_decision_wording_is_rejected_in_answers(app, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        lines_for(app, f"- {line} [JVM-EV-260041]")
+
+
+@pytest.mark.parametrize("line", ["The denial was correct", "The evidence supports the denial"])
+def test_answers_never_judge_a_recorded_decision(app, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        lines_for(app, f"- {line} [JVM-EV-250163]", SENTINEL_CLAIM)
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "line"),
+    [
+        (SENTINEL_CLAIM, "This claim was denied"),
+        (SENTINEL_CLAIM, "The claim status is denied"),
+        (SENTINEL_CLAIM, "This claim was denied on 2026-01-04"),
+        (CLAIM, "The claim is under review"),
+        (CLAIM, "The records do not show a payment on this claim"),
+    ],
+)
+def test_answers_may_state_the_claims_own_status(app, claim_number, line):
+    cite = "JVM-EV-250163" if claim_number == SENTINEL_CLAIM else "JVM-EV-260042"
+    (shown,) = lines_for(app, f"- {line} [{cite}]", claim_number)
+    assert shown.text == line
+
+
+def test_decision_endorsement_falls_back_on_the_page(client, app):
+    app.state.model_gateway = ScriptedGateway("- The evidence supports approval. [JVM-EV-260041]")
+    section = answer_section(ask(client, "Is this claim straightforward?").text)
+    assert ANSWER_FALLBACK_BANNER in section
+    assert "supports approval" not in section
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The adjuster should grant this claim",
+        "This claim should move forward",
+        "The claim was rejected",
+        "The claim has been accepted",
+    ],
+)
+def test_answers_never_direct_or_state_a_claim_decision(app, line):
+    with pytest.raises(AnswerRejected, match="recommendation"):
+        lines_for(app, f"- {line} [JVM-EV-260041]")
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "answer", "shown"),
+    [
+        (
+            SENTINEL_CLAIM,
+            "- The dwelling limit must be checked in the archived Polaris form [COVERAGE]",
+            "The dwelling limit must be checked in the archived Polaris form",
+        ),
+        (
+            CLAIM,
+            "- The note was rejected in review [JVM-EV-260041]",
+            "The note was rejected in review",
+        ),
+    ],
+)
+def test_answers_may_say_what_records_to_check(app, claim_number, answer, shown):
+    (line,) = lines_for(app, answer, claim_number)
+    assert line.text == shown
