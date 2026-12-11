@@ -42,6 +42,14 @@ CASE_REF_RE = re.compile(r"AS400-[A-Za-z0-9-]+", re.IGNORECASE)
 CASE_REF_MASK = "[case reference removed]"
 NAME_MASK = "[policyholder]"
 ADDRESS_MASK = "[address]"
+# Each part of the name is masked on its own ("Ms. Holloway", "Avery"), except initials
+# and parts of one or two letters, which would mask ordinary words.
+NAME_PART_MIN_CHARS = 3
+NAME_PART_SPLIT_RE = re.compile(r"[\s,\-]+")
+# Text already masked is left alone, so a name such as "Case" cannot mangle a mask.
+MASK_TOKEN_RE = re.compile(
+    "(" + "|".join(re.escape(mask) for mask in (CASE_REF_MASK, NAME_MASK, ADDRESS_MASK)) + ")"
+)
 # Only a tag at the very start of the evidence text, e.g. "[AS400 DMS migration 2026-01-15]".
 MIGRATION_TAG_RE = re.compile(r"\A\s*\[[^\]\n]*\bmigration\b[^\]\n]*\]\s*", re.IGNORECASE)
 
@@ -282,8 +290,23 @@ def plain_status_line(text: str, status: str) -> bool:
     return gap is not None or not (DECISION_WORD_RE.search(rest) or re.search(r"\bfor\b", rest))
 
 
+def _name_part_re(name: str) -> re.Pattern[str] | None:
+    """Each part of the name of three letters or more, as a whole word."""
+    parts = {part.strip(".'") for part in NAME_PART_SPLIT_RE.split(name)}
+    words = sorted((p for p in parts if len(p) >= NAME_PART_MIN_CHARS), key=len, reverse=True)
+    if not words:
+        return None
+    return re.compile(rf"(?<!\w)(?:{'|'.join(map(re.escape, words))})(?!\w)", re.IGNORECASE)
+
+
+def _outside_masks(text: str, pattern: re.Pattern[str], mask: str) -> str:
+    pieces = MASK_TOKEN_RE.split(text)
+    # split() with one group puts each mask token at an odd index.
+    return "".join(p if i % 2 else pattern.sub(mask, p) for i, p in enumerate(pieces))
+
+
 def redact(text: str, claim: dict[str, Any]) -> str:
-    """Remove the policyholder's name, address and AS400-* case references."""
+    """Remove the policyholder's name or any part of it, address and AS400-* references."""
     cleaned = CASE_REF_RE.sub(CASE_REF_MASK, text)
     address = (claim.get("property_address") or "").strip()
     # The street line alone (before the first comma) is also an address.
@@ -293,6 +316,9 @@ def redact(text: str, claim: dict[str, Any]) -> str:
     name = (claim.get("holder_name") or "").strip()
     if len(name) >= 4:
         cleaned = re.sub(re.escape(name), NAME_MASK, cleaned, flags=re.IGNORECASE)
+    part_re = _name_part_re(name)
+    if part_re is not None:
+        cleaned = _outside_masks(cleaned, part_re, NAME_MASK)
     return cleaned
 
 
@@ -407,15 +433,21 @@ class AnswerRejected(ValueError):
     """
 
 
-def fallback_reason(exc: BaseException) -> str:
-    """A short code for why a model answer was not shown. Never the answer text."""
+def fallback_reason(exc: BaseException, log: logging.Logger = logger) -> str:
+    """A short code for why a model answer was not shown. Never the answer text.
+
+    Anything other than a model failure, a rejected answer or a timeout is a fault in
+    this code (a broken check, say), so it gets its own code and a warning. The warning
+    names only the exception type: its message could quote claim text or the answer.
+    """
     if isinstance(exc, AnswerRejected):
         return str(exc)
     if isinstance(exc, BedrockUnavailable):
         return exc.reason
     if isinstance(exc, TimeoutError):
         return "timeout"
-    return "error"
+    log.warning("model answer fell back on an unexpected %s", type(exc).__name__)
+    return "internal_error"
 
 
 def model_input(claim: dict[str, Any]) -> str:
