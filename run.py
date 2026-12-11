@@ -1,4 +1,25 @@
+import copy
+from typing import Any
+
 import uvicorn
+from uvicorn.config import LOGGING_CONFIG
+
+# Only these loggers are raised to INFO. Each line carries claim number, model, cost
+# and whether the fallback was used, and nothing else (see app/modernization/).
+INFO_LOGGERS = ("app.claim_summary", "app.claim_question")
+
+
+def log_config() -> dict[str, Any]:
+    """Uvicorn's own log config plus the claim summary and question loggers."""
+    config = copy.deepcopy(LOGGING_CONFIG)
+    for name in INFO_LOGGERS:
+        config["loggers"][name] = {
+            "handlers": ["default"],
+            "level": "INFO",
+            "propagate": False,
+        }
+    return config
+
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8765, reload=False)
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8765, reload=False, log_config=log_config())

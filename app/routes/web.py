@@ -15,6 +15,13 @@ from app.auth import (
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
+from app.modernization.claim_question import (
+    ANSWER_FALLBACK_BANNER,
+    QUESTION_MAX_CHARS,
+    answer_question,
+    clean_question,
+)
+from app.modernization.claim_summary import FALLBACK_BANNER, build_claim_summary
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -164,9 +171,7 @@ def create_claim(
     return redirect(f"/claims/{claim_number}", notice="First notice recorded.")
 
 
-@router.get("/claims/{claim_number}", response_class=HTMLResponse)
-def claim_detail(request: Request, claim_number: str):
-    require_permission(request, Permission.VIEW_CLAIM)
+def render_claim_page(request: Request, claim_number: str, **extra):
     claim = request.app.state.repositories.get_claim(claim_number)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found.")
@@ -177,6 +182,10 @@ def claim_detail(request: Request, claim_number: str):
         claim["policy_status"] != "ACTIVE"
         or json.loads(claim["policy_coverage_json"]) != claim["coverage_snapshot"]
     )
+    try:
+        claim_summary = build_claim_summary(claim, snapshot_view, request.app.state.model_gateway)
+    except Exception:  # The summary is advisory; the claim page must always render.
+        claim_summary = None
     return templates(request).TemplateResponse(
         request,
         "claim_detail.html",
@@ -186,9 +195,52 @@ def claim_detail(request: Request, claim_number: str):
             claim=claim,
             snapshot_view=snapshot_view,
             mirror_diverged=mirror_diverged,
+            claim_summary=claim_summary,
+            summary_banner=FALLBACK_BANNER,
+            answer_banner=ANSWER_FALLBACK_BANNER,
+            question_max_chars=QUESTION_MAX_CHARS,
             transitions=transitions,
             evidence_statuses=[EvidenceStatus.VERIFIED.value, EvidenceStatus.REJECTED.value],
+            **extra,
         ),
+    )
+
+
+@router.get("/claims/{claim_number}", response_class=HTMLResponse)
+def claim_detail(request: Request, claim_number: str):
+    require_permission(request, Permission.VIEW_CLAIM)
+    return render_claim_page(request, claim_number)
+
+
+@router.post("/claims/{claim_number}/question", response_class=HTMLResponse)
+def ask_about_claim(
+    request: Request,
+    claim_number: str,
+    question: str = Form(""),
+    csrf: str = Form(...),
+):
+    """Answer on the page itself: a redirect would put the question in the URL and access log."""
+    actor = require_permission(request, Permission.VIEW_CLAIM)
+    verify_csrf(request.app.state.settings.session_secret, actor.id, csrf)
+    claim = request.app.state.repositories.get_claim(claim_number)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    try:
+        cleaned = clean_question(question)
+    except ValueError as exc:
+        return render_claim_page(request, claim_number, error=str(exc), question=question)
+    try:
+        answer = answer_question(
+            claim,
+            coverage_view(claim["coverage_snapshot"]),
+            cleaned,
+            request.app.state.model_gateway,
+            request.app.state.retriever,
+        )
+    except Exception:  # The answer is advisory; the claim page must always render.
+        answer = None
+    return render_claim_page(
+        request, claim_number, question=cleaned, claim_answer=answer, question_asked=True
     )
 
 

@@ -11,6 +11,8 @@ class ModelRequest:
     input_text: str
     max_output_units: int = 300
     metadata: dict[str, str] = field(default_factory=dict)
+    # System instructions for a real model; the local baseline ignores them.
+    instructions: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +29,32 @@ class ModelResult:
 
 class ModelGateway(Protocol):
     def complete(self, request: ModelRequest) -> ModelResult: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SummaryLine:
+    """One summary statement and the on-page record it cites.
+
+    ``source_id`` is the page anchor of the cited record: an evidence number such as
+    ``JVM-EV-260041``, or a fixed anchor for the coverage snapshot or evidence register.
+    """
+
+    text: str
+    source_id: str
+    source_label: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimSummary:
+    claim_number: str
+    about: tuple[SummaryLine, ...]
+    coverage: tuple[SummaryLine, ...]
+    gaps: tuple[SummaryLine, ...]
+    model: str
+    estimated_cost_usd: float
+    fallback_used: bool
+    # Short loggable code for why the fallback ran; "none" when it did not.
+    fallback_reason: str = "none"
 
 
 @dataclass(frozen=True, slots=True)

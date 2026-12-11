@@ -28,6 +28,19 @@ The dispatcher was interrupted between the ledger append and the status update (
 
 The same `submissionId` was already accepted with different content. The original claim stands; the conflict is audited as `fnol_v1.conflict`. Do not change the acknowledgement shape to "fix" this: the wire contract is frozen (ADR 0004) and pinned by `tests/test_fnol_v1.py`.
 
+## The claim summary says "AI summary unavailable"
+
+The basic summary (not AI) is showing. The page is safe to use; every line still cites its record. Find the claim's line on the `app.claim_summary` logger:
+
+- `reason=no_key`, `timeout`, `http_error`, `empty` or `error`: the model was not reached or gave nothing usable. Check that `AWS_BEARER_TOKEN_BEDROCK` is set in the environment that started the app (restart after setting it), that `AWS_REGION` is a Bedrock region (default `us-east-1`), that the key has not expired and may call `us.amazon.nova-lite-v1:0`, and that the network allows HTTPS to `bedrock-runtime.<region>.amazonaws.com` within about 8 seconds.
+- `reason=truncated` or `stopped`: Bedrock answered but did not finish, so none of the answer was read. `truncated` means it hit the output token limit; if it recurs, the evidence on that claim may need a larger `MODEL_MAX_TOKENS` (summary) or `MAX_OUTPUT_TOKENS` (question). `stopped` usually means a Bedrock guardrail or content filter ended the answer.
+- `reason=internal_error`: a fault in this application, not the model. Find the WARNING line just before it on the same logger; it names the exception type. Reproduce with the tests rather than by logging the claim text.
+- `reason=uncited`, `recommendation` or `unsupported_amount`: the model answered (the line shows its cost) but the output checks rejected it: no line cited a record on the claim, it recommended a decision or payment or judged an amount, or it stated an amount the cited source does not hold or did not plainly report it as an estimate, quote, invoice, receipt, listing, total, limit or deductible. On a claim with unmigrated coverage, saying the loss is not covered also counts. This is the checks doing their job. The same reasons appear on the `app.claim_question` line when "AI answer unavailable" shows under a question.
+
+Reason codes are listed in `docs/operations.md`.
+
+Never paste the key into an issue, a log, or a chat while debugging; check only whether it is set.
+
 ## A change altered code shape
 
 - Run tests and lint.

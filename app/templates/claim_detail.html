@@ -13,7 +13,7 @@
 </header>
 
 <section class="claim-survey" aria-label="Claim evidence line">
-  <div class="survey-block survey-block--coverage">
+  <div class="survey-block survey-block--coverage" id="coverage-snapshot">
     <div class="block-title-row"><h2>Coverage snapshot</h2><span class="generation-badge generation-badge--g{{ snapshot_view.generation }}">{% if snapshot_view.generation == 1 %}AS400 generation 1{% else %}Mirror generation 2{% endif %}</span></div>
     <p><a href="/policies/{{ claim.policy_number }}"><code>{{ claim.policy_number }}</code></a>, {{ claim.holder_name }}</p>
     <dl class="fact-grid fact-grid--compact">
@@ -29,6 +29,45 @@
     <p>{{ claim.summary }}</p>
     <dl class="fact-grid fact-grid--compact"><div><dt>Created</dt><dd>{{ claim.created_at }}</dd></div><div><dt>Verified evidence</dt><dd>{{ claim.verified_count }} of {{ claim.evidence|length }}</dd></div></dl>
   </div>
+</section>
+
+<section class="claim-summary" aria-labelledby="summary-title" data-claim-summary>
+  <div class="section-heading"><div><h2 id="summary-title">Claim summary</h2><p>Each line links to the record it comes from. The summary never recommends a decision or an amount; people decide claims.</p></div></div>
+  {% if claim_summary is none or claim_summary.fallback_used %}<p class="summary-banner" role="status">{{ summary_banner }}</p>{% endif %}
+  {% if claim_summary is not none %}
+  {% for part_title, part_lines in [("What the claim is about and what the evidence says", claim_summary.about), ("Coverage and limits", claim_summary.coverage), ("What is missing or unclear", claim_summary.gaps)] %}
+  <div class="summary-part">
+    <h3>{{ part_title }}</h3>
+    {% if part_lines %}<ul>{% for line in part_lines %}<li>{{ line.text }} <a class="summary-cite" href="#{{ line.source_id }}">{{ line.source_label }}</a></li>{% endfor %}</ul>{% else %}<p class="summary-empty">No evidence has been recorded yet.</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <p class="summary-empty">The summary could not be built. The records below are unaffected.</p>
+  {% endif %}
+</section>
+
+<section class="claim-question" id="ask" aria-labelledby="ask-title" data-claim-question>
+  <div class="section-heading"><div><h2 id="ask-title">Ask about this claim</h2><p>Answers use only this claim's records and cite them. They never recommend a decision or an amount; people decide claims.</p></div></div>
+  <form action="/claims/{{ claim.claim_number }}/question#ask" method="post" data-progressive-form>
+    <input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <div class="field"><label for="question">Your question</label><textarea id="question" name="question" required maxlength="{{ question_max_chars }}" rows="2" placeholder="What does the inspection say about the roof?">{{ question|default('') }}</textarea><small>Up to {{ question_max_chars }} characters. The question is not saved or logged.</small></div>
+    <button type="submit" class="button">Ask</button>
+  </form>
+  {% if question_asked %}
+  <div class="question-answer" aria-live="polite">
+    <p class="question-asked"><strong>You asked:</strong> {{ question }}</p>
+    {% if claim_answer is not none and not claim_answer.fallback_used %}
+    <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="#{{ source.source_id }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="summary-banner" role="status">{{ answer_banner }}</p>
+    {% if claim_answer is not none and claim_answer.matches %}
+    <ul>{% for hit in claim_answer.matches %}<li><a class="summary-cite" href="#{{ hit.evidence_number }}">{{ hit.evidence_number }}</a> {{ hit.title }}: {{ hit.excerpt }}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="summary-empty">No evidence notes matched your question.</p>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
 </section>
 
 {% if 'transition_claim' in permissions or 'decide_claim' in permissions %}

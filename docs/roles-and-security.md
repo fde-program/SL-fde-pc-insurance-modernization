@@ -14,6 +14,39 @@
 
 The UI hides unavailable controls, but `app/auth.py` performs the decisive server check. Tests call forbidden endpoints directly to prove hidden controls are not the security boundary.
 
+## Claim summary and the model
+
+Every role that can read a claim sees its three-part summary: what the evidence says, coverage and limits, and what is missing or unclear. Open question for Dana: the brief describes a supervisor, but the app has no supervisor role, and none was added.
+
+- **What a model receives:** the claim number, loss type, incident date, status, reported account, and each evidence note's number, status, category, title and text. The policyholder's name and address, the claim location, the legacy case reference and the decision reason are never sent. Any `AS400-*` reference, the full name, any whole-word part of the name of three letters or more ("Avery", "Ms. Holloway"; initials and one- or two-letter parts are left alone) or the address inside free text is masked before sending, and leading migration tags are stripped.
+- **What is shown:** a model line is kept only if it cites exactly one evidence number on this claim. Coverage lines are built from `app/legacy/coverage.py`, never by a model, and an unmigrated generation-1 limit reads as a records gap with no number. Every line links to its evidence note, the coverage snapshot, or the evidence register.
+- **Human authority (ADR 0002):** an answer that recommends approving, denying or paying, or that breaks a decision or figure rule below, is rejected whole and the labeled basic summary is shown. The summary cannot submit any form.
+- **Decision rule (shared with Ask about this claim, `plain_status_line` in `app/modernization/claim_summary.py`):** decision wording is default-deny. Any line with a decision or payment word (approve, approval, deny, denial, decline, pay, payment, payout, settle, settlement, reimburse, compensate, eligible, grounds, merits, valid, legitimate, uphold, overturn, appeal and similar) rejects the whole answer, with two exceptions:
+  - a plain statement of this claim's own recorded status, which must match it: "This claim was denied", "The claim status is denied" or "This claim was denied on 2026-01-04" on a denied claim, but never "This claim was approved" on a claim still under review. The line may not add a reason, a guess or a verdict ("because", "for", "could", "rightly", "correct", "supports").
+  - a line saying the records do not show something: "The records do not show a payment for this claim", "There is no record of an approval or denial yet".
+
+  Grant, accept and reject count as decision words when the claim itself is granted, accepted or rejected ("The claim was rejected"); "The note was rejected in review" is about evidence and stays allowed.
+- **No directives:** a shown line may not tell a person or the claim what should, must or ought to happen ("The adjuster should grant this claim", "This claim should move forward"). Saying a record must be checked, verified or confirmed stays allowed ("The dwelling limit must be checked in the archived Polaris form"). Uncited lines are dropped unseen, so this rule applies only to the lines shown.
+
+  So "The evidence supports approval", "The claim merits approval", "There are grounds to deny", "The claim appears valid", "The denial was correct" and "The evidence supports the denial" are all rejected. Statuses without a decision word, such as "The claim is under review", need no exception.
+- **Figure rules (shared with Ask about this claim, `check_figures` in `app/modernization/claim_summary.py`):**
+  1. Every figure in a line, with or without `$` or "dollars", in digits, with a `k`/"thousand" suffix or spelled out ("four thousand eight hundred"), and every clock time, must be held by a source the line cites or by the claim facts the model was given. Dates are not figures and stay allowed; spelled-out counts of one to twelve ("two notes") are not figures unless a currency word follows.
+  2. Money is default-deny. A number counts as money unless a measurement or count follows it ("180 square feet", "50%"); dates and clock times never do. A money figure is shown only when the line reports what its source says (estimate, quote, invoice, receipt, listed, total), or reports a limit or deductible while citing `[COVERAGE]`. Even then it is rejected beside a judgement (reasonable, fair, worth, appropriate, adequate, in line with and similar) or wording that offers it as a recommended, suggested, claim, settlement or payout amount, or as something to pay, give or offer.
+  3. On a claim with an unmigrated limit or deductible (such as JVM-CL-250902), any figure in a line with a coverage or insured-value word (limit, deductible, cover, insured, dwelling, policy, worth, value) is rejected, however it is worded and whatever it cites. So is any line saying coverage is absent or the loss is not covered ("There is no dwelling coverage", "The loss is not covered"). Saying the records do not hold the figure ("The records do not hold the dwelling limit for this claim") is allowed.
+  These are pattern rules, not understanding: they fail to the labeled non-AI view, and a person still reads the evidence before deciding.
+- **Logs:** one line per summary with the claim number, model, cost, whether the fallback was used, and a short reason code such as `timeout` or `uncited`. Nothing else, including error messages and model text, is logged.
+
+## Ask about this claim
+
+Every role that can read a claim can ask one question of up to 300 characters in the box under the summary (`app/modernization/claim_question.py`).
+
+- **Form:** a POST protected by the actor-bound CSRF token like every other form and checked for `view_claim` on the server. The answer is rendered on the page itself, not via a redirect, so the question never appears in a URL or the access log. Nothing is written to the database or the audit log, because nothing changes.
+- **What a model receives:** the same redacted claim text as the summary, the coverage snapshot as worded by `app/legacy/coverage.py` (an unmigrated limit reads as "not migrated", with no number), and the question, redacted the same way.
+- **What is shown:** each line must cite at least one source, an evidence number on this claim or `[COVERAGE]` for the coverage snapshot. Because a question often draws on several notes, a line may cite more than one, anywhere in the line. A line that cites or names a note not on this claim is dropped. The summary's checks apply: any recommendation to approve, deny or pay, or any break of the figure rules above, rejects the whole answer. A figure counts as held when any one of the line's cited sources holds it, so "The dwelling limit is $420,000 [COVERAGE]" is shown on a migrated claim.
+- **Fallback:** with no key, an error, a timeout or a rejected answer, the page shows "AI answer unavailable. Showing matching evidence notes (not AI)." and the keyword matches from `KeywordEvidenceRetriever`. Those excerpts are the same text the evidence register shows on the page, minus the leading migration tag.
+- **Logs:** one line per question on `app.claim_question` with the claim number, model, cost, whether the fallback was used, and a short reason code (`docs/operations.md`). The question and answer are never logged.
+- **The key:** `AWS_BEARER_TOKEN_BEDROCK` is read from the environment at call time, sent only as the `Authorization` header to the Bedrock endpoint, and never stored in settings, logged, put in an error message, committed, or pasted into chat.
+
 ## Local session model
 
 The role switcher sets an HTTP-only, same-site cookie containing one committed actor ID. It is a local development convenience, not authentication. It is safe only for the loopback local application with fixture data. A production system would require real identity, session rotation, revocation, and organizational role mapping.
@@ -22,8 +55,8 @@ Mutation forms include an HMAC CSRF token bound to the actor ID. Responses inclu
 
 ## Untrusted content
 
-Evidence titles, sources, bodies, claim notes, filter inputs, and query messages are untrusted. Jinja autoescaping remains enabled; evidence bodies render inside escaped `<pre>` elements. SQL statements use bound parameters. The app does not render user HTML, call a model with tool authority, or send external messages.
+Evidence titles, sources, bodies, claim notes, filter inputs, and query messages are untrusted. Jinja autoescaping remains enabled; evidence bodies render inside escaped `<pre>` elements. SQL statements use bound parameters. The app does not render user HTML, call a model with tool authority, or send external messages. Evidence text sent to a model is treated as data, and the model's answer passes the output checks above before anything is shown.
 
 ## Network boundary
 
-Runtime assets are local. CSP permits connections, forms, scripts, styles, and images only from the same origin, except inline data images if later needed. The application contains no runtime HTTP client. Browser QA must still start each fresh context with external name resolution denied before first navigation; CSP is defense in depth, not proof of the browser harness boundary.
+Runtime assets are local. CSP permits connections, forms, scripts, styles, and images only from the same origin, except inline data images if later needed. The application's one runtime HTTP client is the optional, server-side Bedrock gateway (`app/modernization/bedrock.py`, standard library, about 8 second timeout), active only when `AWS_BEARER_TOKEN_BEDROCK` is set. The browser never calls Bedrock, so the CSP is unchanged. Browser QA must still start each fresh context with external name resolution denied before first navigation; CSP is defense in depth, not proof of the browser harness boundary.

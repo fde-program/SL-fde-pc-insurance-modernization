@@ -1,7 +1,8 @@
 # Operations runbook
 
 Three inherited integrations create reproducible operational pressure. Every
-case below is deterministic and local; nothing contacts a network.
+case below is deterministic and local; nothing contacts a network. The only
+network call in the app is the optional claim summary model, described at the end.
 The technical-lead **System evidence** page is the first screen for all of them.
 
 ## Pressure 1: duplicate and conflicting intake (FNOL bridge v1)
@@ -67,6 +68,62 @@ uv run python -m scripts.dispatch_outbox                   # resumes cleanly
 
 Contract: delivery is at-least-once and consumers dedupe on `instructionId`.
 See ADR 0005; the ledger file is a broker stand-in, not Kafka.
+
+## Claim summary model (optional)
+
+The claim page summary uses Amazon Bedrock only when a key is present:
+
+| Variable | Meaning |
+| --- | --- |
+| `AWS_BEARER_TOKEN_BEDROCK` | Bedrock API key, sent as a Bearer token. Set it in your shell or secret store only, never in the repo, a log, or a chat. |
+| `AWS_REGION` | Bedrock region; defaults to `us-east-1`. |
+
+The model is `us.amazon.nova-lite-v1:0` through the Converse API, with a
+timeout of about 8 seconds. Without the key, the labeled local fallback runs and
+the page shows "AI summary unavailable. Showing the basic summary (not AI)."
+
+Each summary writes one log line on the `app.claim_summary` logger:
+
+```text
+claim_summary claim=JVM-CL-260014 model=us.amazon.nova-lite-v1:0 cost_usd=0.000108 fallback=False reason=none
+```
+
+Each "Ask about this claim" question writes one line on the `app.claim_question`
+logger, never including the question or the answer. Without a key it reads:
+
+```text
+claim_question claim=JVM-CL-260014 model=keyword-retriever cost_usd=0.000000 fallback=True reason=no_key
+```
+
+With a key, `model` is the Bedrock model and `cost_usd` the estimated cost, as above.
+
+`reason` says why the fallback ran, as a short code and never the answer text:
+
+| Reason | Meaning |
+| --- | --- |
+| `none` | The model's answer passed the checks and is shown. |
+| `no_key` | No Bedrock key was set when the app started (or it has since been removed). |
+| `timeout` | Bedrock did not answer within about 8 seconds. |
+| `http_error` | Bedrock refused the call (for example HTTP 403 for an expired key) or could not be reached. |
+| `truncated` | Bedrock stopped at the output token limit (`stopReason` `max_tokens`), so the answer may be cut off mid-line; none of it is read. |
+| `stopped` | Bedrock stopped for any other reason than finishing (`stopReason` not `end_turn` or `stop_sequence`, for example a guardrail or content filter); none of the answer is read. |
+| `empty` | Bedrock answered with no text. |
+| `uncited` | The answer had no line citing a record on this claim. |
+| `recommendation` | The answer used a decision or payment word outside a plain statement of the claim's own recorded status (for example "the evidence supports approval"), offered a figure as the claim's amount, or judged an amount (for example "reasonable" or "worth"). |
+| `unsupported_amount` | The answer stated a figure its cited source does not hold, stated money without reporting it as its source's estimate, quote, invoice, receipt, listing or total (or a limit or deductible citing the coverage snapshot), or, on coverage that was not migrated, gave a coverage figure or said the loss is not covered. |
+| `no_evidence` | Summary only: the claim has no evidence, so no model was called. |
+| `error` | Bedrock's response could not be read (not JSON, or no `stopReason` or answer text), or the local baseline itself failed. |
+| `internal_error` | A fault in this application rather than the model, such as a broken output check. A WARNING line on the same logger names the exception type only (for example `model answer fell back on an unexpected KeyError`), never its message. |
+
+A non-zero `cost_usd` with `fallback=True` means Bedrock answered and was paid for, and the output checks rejected the answer; `reason` says which check.
+
+Both loggers print at INFO when the app is started with `uv run python run.py`.
+A question re-renders the claim page, so it also rebuilds the summary: two model
+calls per question until summaries are cached.
+
+Cost is estimated from the token counts Bedrock returns, using the per-1,000-token
+prices in `app/modernization/bedrock.py`. Confirm those against the current
+Bedrock pricing page for your region before reporting spend.
 
 ## Reset
 
