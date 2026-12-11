@@ -26,6 +26,10 @@ DEFAULT_TIMEOUT_SECONDS = 8.0
 # Amazon Bedrock pricing page for the region before relying on reported costs.
 INPUT_USD_PER_1K = 0.00006
 OUTPUT_USD_PER_1K = 0.00024
+# Only a finished answer is read. One cut off at the token limit may end mid-line or
+# mid-citation; any other stop (a guardrail, a content filter) is not an answer.
+FINISHED_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
+TRUNCATED_STOP_REASON = "max_tokens"
 
 Opener = Callable[..., Any]
 
@@ -33,7 +37,8 @@ Opener = Callable[..., Any]
 class BedrockUnavailable(RuntimeError):
     """The model could not answer. The message never carries the key or response body.
 
-    ``reason`` is a short code safe to log: no_key, http_error, timeout, empty or error.
+    ``reason`` is a short code safe to log: no_key, http_error, timeout, truncated,
+    stopped, empty or error.
     """
 
     def __init__(self, message: str, *, reason: str = "error") -> None:
@@ -110,8 +115,24 @@ class BedrockConverseGateway:
                 "Bedrock could not be reached in time.",
                 reason="timeout" if timed_out else "http_error",
             ) from None
+        unreadable = BedrockUnavailable("Bedrock returned an unreadable answer.", reason="error")
         try:
             data = json.loads(raw)
+            stop_reason = data["stopReason"]
+        except (ValueError, KeyError, TypeError):
+            raise unreadable from None
+        if not isinstance(stop_reason, str):
+            raise unreadable
+        # Check how the answer ended before reading any of it.
+        if stop_reason == TRUNCATED_STOP_REASON:
+            raise BedrockUnavailable(
+                "Bedrock's answer was cut off at the token limit.", reason="truncated"
+            )
+        if stop_reason not in FINISHED_STOP_REASONS:
+            raise BedrockUnavailable(
+                "Bedrock stopped before finishing an answer.", reason="stopped"
+            )
+        try:
             text = "".join(
                 part.get("text", "") for part in data["output"]["message"]["content"]
             ).strip()
@@ -119,9 +140,7 @@ class BedrockConverseGateway:
             input_tokens = int(usage.get("inputTokens", 0))
             output_tokens = int(usage.get("outputTokens", 0))
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise BedrockUnavailable(
-                "Bedrock returned an unreadable answer.", reason="error"
-            ) from None
+            raise unreadable from None
         if not text:
             raise BedrockUnavailable("Bedrock returned an empty answer.", reason="empty")
         return ModelResult(

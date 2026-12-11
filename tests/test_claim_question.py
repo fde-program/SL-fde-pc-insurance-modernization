@@ -6,6 +6,7 @@ Every test uses a fake gateway; no Bedrock key is needed.
 from __future__ import annotations
 
 import logging
+import re
 
 import pytest
 
@@ -385,21 +386,76 @@ def test_sentinel_figure_is_rejected_even_with_several_citations(app):
         (ScriptedGateway(error=TimeoutError("timed out")), "timeout"),
         (ScriptedGateway(error=BedrockUnavailable("x", reason="http_error")), "http_error"),
         (ScriptedGateway(error=BedrockUnavailable("x", reason="empty")), "empty"),
-        (ScriptedGateway(error=RuntimeError("boom")), "error"),
+        (ScriptedGateway(error=BedrockUnavailable("x", reason="truncated")), "truncated"),
+        (ScriptedGateway(error=RuntimeError("boom")), "internal_error"),
         (ScriptedGateway("Wind damaged the roof."), "uncited"),
         (ScriptedGateway("- You should approve this claim. [JVM-EV-260041]"), "recommendation"),
         (ScriptedGateway("- The estimate is $9,999. [JVM-EV-260041]"), "unsupported_amount"),
     ],
-    ids=["timeout", "http-error", "empty", "error", "uncited", "recommendation", "amount"],
+    ids=[
+        "timeout",
+        "http-error",
+        "empty",
+        "truncated",
+        "internal-error",
+        "uncited",
+        "recommendation",
+        "amount",
+    ],
 )
 def test_question_log_line_names_the_fallback_reason(client, app, caplog, gateway, reason):
     app.state.model_gateway = gateway
     with caplog.at_level(logging.INFO, logger="app.claim_question"):
         ask(client, "What caused the damage?")
-    (message,) = [r.getMessage() for r in caplog.records if r.name == "app.claim_question"]
+    (message,) = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.claim_question" and r.levelno == logging.INFO
+    ]
     assert message.endswith(f"fallback=True reason={reason}")
     assert "caused the damage" not in caplog.text
     assert "9,999" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        BedrockUnavailable("x", reason="timeout"),
+        TimeoutError("timed out"),
+        AnswerRejected("uncited"),
+    ],
+    ids=["bedrock", "timeout", "rejected"],
+)
+def test_expected_fallbacks_log_no_warning(client, app, caplog, error):
+    app.state.model_gateway = ScriptedGateway(error=error)
+    with caplog.at_level(logging.INFO):
+        ask(client, "What caused the damage?")
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+def test_broken_check_falls_back_as_internal_error_and_warns_by_type_only(
+    client, app, caplog, monkeypatch
+):
+    # A broken pattern in an output check must not pass as an ordinary model failure.
+    claim = app.state.repositories.get_claim(CLAIM)
+    secret = f"bad pattern near {claim['holder_name']} AS400-771203"
+
+    def broken_check(*_args):
+        raise re.error(secret)
+
+    monkeypatch.setattr("app.modernization.claim_question.check_question_answer", broken_check)
+    app.state.model_gateway = ScriptedGateway("- A repair estimate is on file. [JVM-EV-260041]")
+    with caplog.at_level(logging.INFO, logger="app.claim_question"):
+        page = ask(client, "What caused the damage?")
+    assert ANSWER_FALLBACK_BANNER in answer_section(page.text)
+    records = [r for r in caplog.records if r.name == "app.claim_question"]
+    (warning,) = [r for r in records if r.levelno == logging.WARNING]
+    assert warning.getMessage() == f"model answer fell back on an unexpected {re.error.__name__}"
+    assert warning.exc_info is None
+    assert any(r.getMessage().endswith("reason=internal_error") for r in records)
+    assert "bad pattern" not in caplog.text
+    assert claim["holder_name"].lower() not in caplog.text.lower()
+    assert "as400-" not in caplog.text.lower()
 
 
 # Week 1 amount guard: the same shared checks as the summary.

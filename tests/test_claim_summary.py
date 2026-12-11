@@ -13,6 +13,7 @@ from app.modernization.claim_summary import (
     RECOMMENDATION_RE,
     REGISTER_SOURCE_ID,
     build_claim_summary,
+    redact,
 )
 from app.modernization.contracts import ModelRequest, ModelResult
 from tests.conftest import choose_role, csrf_from
@@ -149,6 +150,94 @@ def test_gateway_never_receives_name_address_or_case_reference(app):
         assert street.lower() not in text.lower()
         assert "as400-" not in text.lower()
     assert "Call with [policyholder]" in sent
+
+
+REDACT_CLAIM = {
+    "holder_name": "Avery J. Holloway",
+    "property_address": "418 Lantern Pine Road, Alder Fork, OR",
+}
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        ("Avery called back.", "[policyholder] called back."),
+        ("Spoke with Ms. Holloway today.", "Spoke with Ms. [policyholder] today."),
+        ("HOLLOWAY'S roof; avery agreed.", "[policyholder]'S roof; [policyholder] agreed."),
+        ("Holloway, Avery signed.", "[policyholder], [policyholder] signed."),
+        ("Avery J. Holloway signed.", "[policyholder] signed."),
+    ],
+)
+def test_any_part_of_the_name_is_masked_as_a_whole_word(text, redacted):
+    assert redact(text, REDACT_CLAIM) == redacted
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Averyville hardware supplied the tarp.",  # a name part inside a longer word
+        "Section J. of the estimate.",  # an initial
+        "Al and Jo inspected the roof.",  # parts of one or two letters
+    ],
+)
+def test_initials_short_parts_and_longer_words_are_left_alone(text):
+    claim = {**REDACT_CLAIM, "holder_name": "Al Jo Avery J. Holloway"}
+    assert redact(text, claim) == text
+
+
+def test_a_name_part_never_mangles_an_earlier_mask():
+    claim = {"holder_name": "Avery Case", "property_address": "12 Address Lane, Alder Fork, OR"}
+    text = "Case AS400-771203 for Avery at 12 Address Lane, Alder Fork, OR."
+    assert redact(text, claim) == (
+        "[policyholder] [case reference removed] for [policyholder] at [address]."
+    )
+
+
+def test_gateway_never_receives_a_part_of_the_name(app):
+    claim = app.state.repositories.get_claim("JVM-CL-260014")
+    first, *_, last = claim["holder_name"].split()
+    claim["evidence"].append(
+        {
+            "evidence_number": "JVM-EV-999999",
+            "title": f"Call with {first}",
+            "body": f"Ms. {last} said {first.upper()} would send photos.",
+            "status": "RECEIVED",
+            "sha256": "0" * 64,
+        }
+    )
+    gateway = RecordingGateway()
+    build_claim_summary(claim, coverage_view(claim["coverage_snapshot"]), gateway)
+    sent = " ".join(request.input_text for request in gateway.requests)
+    for part in (first, last):
+        assert not re.search(rf"\b{re.escape(part)}\b", sent, re.IGNORECASE)
+    assert "Call with [policyholder]" in sent
+    assert "Ms. [policyholder] said [policyholder] would send photos." in sent
+
+
+class BrokenGateway:
+    """A gateway that fails with a fault of this code, not a model failure."""
+
+    def __init__(self, message: str) -> None:
+        self.message = message
+
+    def complete(self, request: ModelRequest) -> ModelResult:
+        raise KeyError(self.message)
+
+
+def test_unexpected_fault_falls_back_as_internal_error_and_warns_by_type_only(app, caplog):
+    claim = app.state.repositories.get_claim("JVM-CL-260014")
+    gateway = BrokenGateway(f"{claim['holder_name']} AS400-771203")
+    with caplog.at_level(logging.INFO, logger="app.claim_summary"):
+        summary = build_claim_summary(claim, coverage_view(claim["coverage_snapshot"]), gateway)
+    assert summary.fallback_used is True
+    assert summary.fallback_reason == "internal_error"
+    records = [r for r in caplog.records if r.name == "app.claim_summary"]
+    (warning,) = [r for r in records if r.levelno == logging.WARNING]
+    assert warning.getMessage() == "model answer fell back on an unexpected KeyError"
+    assert warning.exc_info is None
+    assert records[-1].getMessage().endswith("fallback=True reason=internal_error")
+    assert claim["holder_name"].lower() not in caplog.text.lower()
+    assert "as400-" not in caplog.text.lower()
 
 
 def test_page_never_sends_or_logs_personal_details_from_evidence(client, app, caplog):

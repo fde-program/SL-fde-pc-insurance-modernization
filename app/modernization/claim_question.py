@@ -257,7 +257,7 @@ def answer_question(
             lines = check_question_answer(result.output_text, claim, view)
             reason = "none"
         except Exception as exc:  # Errors, timeouts and rejected answers all fall back.
-            lines, reason = (), fallback_reason(exc)
+            lines, reason = (), fallback_reason(exc, logger)
     answer = ClaimAnswer(
         claim_number=claim["claim_number"],
         lines=lines,

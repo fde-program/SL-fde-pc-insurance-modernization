@@ -27,18 +27,24 @@ MODEL_ID = "us.amazon.nova-lite-v1:0"
 CLAIM = "JVM-CL-260014"
 
 
-def converse_body(text: str, input_tokens: int = 1200, output_tokens: int = 150) -> bytes:
-    return json.dumps(
-        {
-            "output": {"message": {"role": "assistant", "content": [{"text": text}]}},
-            "stopReason": "end_turn",
-            "usage": {
-                "inputTokens": input_tokens,
-                "outputTokens": output_tokens,
-                "totalTokens": input_tokens + output_tokens,
-            },
-        }
-    ).encode()
+def converse_body(
+    text: str,
+    input_tokens: int = 1200,
+    output_tokens: int = 150,
+    *,
+    stop_reason: str | None = "end_turn",
+) -> bytes:
+    body = {
+        "output": {"message": {"role": "assistant", "content": [{"text": text}]}},
+        "usage": {
+            "inputTokens": input_tokens,
+            "outputTokens": output_tokens,
+            "totalTokens": input_tokens + output_tokens,
+        },
+    }
+    if stop_reason is not None:
+        body["stopReason"] = stop_reason
+    return json.dumps(body).encode()
 
 
 class FakeResponse(io.BytesIO):
@@ -276,14 +282,49 @@ HTTP_403 = urllib.error.HTTPError("https://example.invalid", 403, "Forbidden", {
         ({"error": HTTP_403}, "http_error"),
         ({"body": converse_body("   ")}, "empty"),
         ({"body": b"not json"}, "error"),
+        ({"body": converse_body(GOOD_ANSWER, stop_reason=None)}, "error"),
+        ({"body": converse_body(GOOD_ANSWER, stop_reason="max_tokens")}, "truncated"),
+        ({"body": converse_body(GOOD_ANSWER, stop_reason="guardrail_intervened")}, "stopped"),
+        ({"body": converse_body(GOOD_ANSWER, stop_reason="content_filtered")}, "stopped"),
+        ({"body": converse_body(GOOD_ANSWER, stop_reason="tool_use")}, "stopped"),
     ],
-    ids=["timeout", "connect-timeout", "unreachable", "http-403", "empty", "unreadable"],
+    ids=[
+        "timeout",
+        "connect-timeout",
+        "unreachable",
+        "http-403",
+        "empty",
+        "unreadable",
+        "no-stop-reason",
+        "max-tokens",
+        "guardrail",
+        "content-filter",
+        "tool-use",
+    ],
 )
 def test_gateway_failures_carry_a_reason(monkeypatch, opener_kwargs, reason):
     monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
     with pytest.raises(BedrockUnavailable) as caught:
         BedrockConverseGateway(opener=FakeOpener(**opener_kwargs)).complete(request())
     assert caught.value.reason == reason
+
+
+@pytest.mark.parametrize("stop_reason", ["end_turn", "stop_sequence"])
+def test_only_a_finished_answer_is_read(monkeypatch, stop_reason):
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    body = converse_body(GOOD_ANSWER, stop_reason=stop_reason)
+    result = BedrockConverseGateway(opener=FakeOpener(body)).complete(request())
+    assert result.output_text == GOOD_ANSWER
+
+
+def test_cut_off_answer_is_never_read(monkeypatch):
+    # A truncated body can be readable JSON with a plausible, cited first line.
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    body = converse_body("ABOUT:\n- The estimate covers 180 [JVM-EV-26", stop_reason="max_tokens")
+    with pytest.raises(BedrockUnavailable) as caught:
+        BedrockConverseGateway(opener=FakeOpener(body)).complete(request())
+    assert caught.value.reason == "truncated"
+    assert "180" not in str(caught.value)
 
 
 def test_missing_key_reason_is_no_key():
@@ -300,6 +341,8 @@ def test_missing_key_reason_is_no_key():
         ({"error": TimeoutError("timed out")}, True, "timeout"),
         ({"error": HTTP_403}, True, "http_error"),
         ({"body": converse_body("   ")}, True, "empty"),
+        ({"body": converse_body(GOOD_ANSWER, stop_reason="max_tokens")}, True, "truncated"),
+        ({"body": converse_body(GOOD_ANSWER, stop_reason="content_filtered")}, True, "stopped"),
         ({"body": converse_body("ABOUT:\n- Wind damaged the roof.")}, True, "uncited"),
         (
             {"body": converse_body("ABOUT:\n- The estimate is $9,999. [JVM-EV-260041]")},
@@ -307,7 +350,17 @@ def test_missing_key_reason_is_no_key():
             "unsupported_amount",
         ),
     ],
-    ids=["none", "no-key", "timeout", "http-error", "empty", "uncited", "unsupported-amount"],
+    ids=[
+        "none",
+        "no-key",
+        "timeout",
+        "http-error",
+        "empty",
+        "truncated",
+        "stopped",
+        "uncited",
+        "unsupported-amount",
+    ],
 )
 def test_summary_log_line_names_the_fallback_reason(
     client, app, monkeypatch, caplog, opener_kwargs, with_key, reason
