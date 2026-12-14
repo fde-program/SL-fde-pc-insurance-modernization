@@ -1,0 +1,69 @@
+# Policy documents: what we found and what we need from you
+
+For Dana, Week 2 (2026-12-14). One page; the detail is in the
+[honest read](honest-read.md) and the plan is in the [spec](spec.md). All data
+is fictional.
+
+## What we looked at
+
+The sample of policy documents from the document store: 215 documents covering
+182 policies (131 homeowners, 51 auto), out of about 120,000 policies in
+Polaris. Each document holds one policy term or one change to it. The documents
+themselves are tidy: every one has complete declarations, with no blanks or
+placeholder values. The problems are in which document applies, and where
+the documents and Polaris disagree.
+
+## What we found
+
+- **One policy has no document.** `JVM-HO-22118` appears only in the Polaris
+  file whose row was set aside for a bad date. If a claim came in on it, there
+  would be no wording to answer from.
+- **Three amendments are dated in the future.** They are dated 2027, so after
+  today. They may be scheduled changes or simply wrong dates. Either way, a
+  system that always uses the newest document would apply them now.
+- **A change four days after a loss.** The policy on `JVM-CL-260014` was amended
+  on 10/28/2026 to raise its limits; the loss was on 10/24. The right answer
+  uses the policy as it stood on the loss date, not the newest version. Polaris
+  already shows the raised limits.
+- **Older policies use different wording, and it changes the answer.** Policies
+  from 2023 use an older form. Compared with the current form it differs on old
+  roofs, on matching undamaged material, on slow leaks, on how soon the
+  policyholder must tell us, and on the deadline to sue. Reading the wrong year
+  can give the opposite rule.
+- **Polaris and the documents disagree.** Polaris cancelled `JVM-HO-19307`, but
+  the document store has no cancellation document for it.
+- **`JVM-CL-250902`'s missing limit is in its policy document.** The claim
+  record stores the limit as "not migrated, check the archived Polaris form".
+  The policy document for that year states a dwelling limit. Our rule is never
+  to quote a limit for this claim, so this note doesn't either.
+- **Every document starts with the policyholder's name and address.** We
+  remove them before any text reaches a model or a log.
+
+## What we'll do meanwhile
+
+- Answer only from the document in force on the loss date, and never from an
+  amendment dated after it or after today.
+- If no document covers the loss date, say so instead of borrowing another
+  year's wording.
+- Take coverage figures only from the claim's own coverage record. Never show
+  a limit or deductible from a document on a claim whose coverage wasn't
+  migrated, including `JVM-CL-250902`.
+- Report the future-dated amendments and the missing cancellation to the
+  document store team. We won't edit the documents ourselves.
+
+## What we need from you
+
+1. **`JVM-CL-250902`:** does the policy document count as the archived Polaris
+   form for the missing limit, or does "never quote it" stand? Until you
+   decide, it stands.
+2. **The three 2027 amendments:** scheduled changes or wrong dates? Who can
+   confirm with the document store? Until then we never use them.
+3. **When Polaris and the documents disagree, which one wins?** For example,
+   the cancelled policy that has no cancellation document.
+4. **Can an adjuster review 20 to 30 test questions** written the way callers
+   speak, with the part of the policy each should be answered from?
+
+## Your answers
+
+None recorded yet. We'll add each answer here with its date. Answers to
+questions 1 and 3 change a rule, so each will also get a short decision record.
