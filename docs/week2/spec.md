@@ -101,18 +101,15 @@ access, backup or access control.
 
 ### For production: three options, not yet chosen
 
-**Scale assumed:** about 250,000 customers, a planning figure to confirm with
-the client; Polaris holds about 120,000 policies today. The sample averages
-about 11 passages per policy, so one policy per customer would be roughly
-2.75 million passages. More policies per customer or more years of history
-raise that.
+**Scale:** Polaris holds about 120,000 policies today. How far that will grow is
+a question for the client.
 
 | | pgvector (Postgres or Aurora) | Self-hosted Chroma | Pinecone serverless |
 | --- | --- | --- | --- |
 | **New services to run** | None if the client already runs Postgres or Aurora; otherwise a new database. | One: a Chroma server that we patch, secure, monitor and back up. | No servers. A new vendor, account, API key and contract. |
 | **Cost** | Extra storage, memory and compute on the database, or a whole new one. | An always-on server sized for memory, disk, backups and our time to run it. | Billed on reads, writes, storage and egress, with a monthly minimum on paid plans. Read cost grows with namespace size, so one namespace per policy keeps reads small. |
 | **Latency** | No extra network hop if the app already uses that database. One policy's passages can be searched exactly through an ordinary index on policy number. | The index sits in memory, so searches are fast; one hop to the server. | A network call to a managed service for every search. |
-| **Scale to ~250,000 customers** | Should fit, because each search is filtered to one policy. Searching across policies would need a vector index and tuning. | Within the docs' single-server guide (under 10 million records, a handful of collections), but the whole index must fit in memory, and one server is one point of failure. | Built for it. One namespace per policy would need a plan allowing that many: the published limits are 100,000 per index on Standard and 1,000,000 on Enterprise. |
+| **Scale from ~120,000 policies today** | Should fit, because each search is filtered to one policy. Searching across policies would need a vector index and tuning. | The docs suggest a single server for under 10 million records in a handful of collections; whether that is enough depends on growth. The whole index must fit in memory, and one server is one point of failure. | Built for it. One namespace per policy already exceeds the published Standard limit of 100,000 per index; Enterprise allows 1,000,000. |
 | **Newer index and search features** | HNSW and IVFFlat indexes, half-precision and binary vectors, sparse vectors, and hybrid search with Postgres full-text search. Aurora offers only the versions AWS has released, so new features can arrive later. | HNSW, metadata filters and text search. The newer Search API is Chroma Cloud only today, with single-server support planned. | Dense, sparse and full-text search, hybrid search and hosted reranking, added by the vendor without work from us. |
 | **Re-indexing when the model changes** | Old and new vectors can sit side by side, marked by model, then switch. The extra load lands on the database. | Build a second collection, then switch. Needs memory for both during the change. | Build a second index, then switch. Pay for the writes, and for storing both until the old one is deleted. |
 | **Does data leave the client's AWS account?** | No, if the database is in that account. | No, if the server is in that account. | Yes on the standard service: passages or vectors and their labels go to Pinecone. A private connection changes the route, not where data is stored. Its "bring your own cloud" option keeps data in the client's account, but is priced and run differently. |

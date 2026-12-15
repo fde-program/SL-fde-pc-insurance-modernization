@@ -1,6 +1,6 @@
 # Policy documents: what we found and what we need from you
 
-For Dana, Week 2 (2026-12-14). One page; the detail is in the
+For Dana, Week 2 (2026-12-14). Two pages at most; the detail is in the
 [honest read](honest-read.md) and the plan is in the [spec](spec.md). All data
 is fictional.
 
@@ -67,9 +67,8 @@ The next seven decide where policy search would run in production. None of them
 holds up this week's work. The options are compared in the
 [spec](spec.md#vector-store-decision).
 
-5. **How much growth do you expect?** We are planning for about 250,000
-   customers. Is that right, by when, and how many policies and past years
-   should be searchable?
+5. **How much growth do you expect?** Polaris holds about 120,000 policies
+   today.
 6. **How many searches a day, and how many at the busiest time**, such as the
    hours after a major storm?
 7. **May policy text go to a third party** outside your AWS account, once names
