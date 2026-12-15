@@ -76,11 +76,14 @@
     <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="#{{ source.source_id }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
     {% else %}
     <p class="summary-banner" role="status">{{ answer_banner }}</p>
-    {% if claim_answer is not none and claim_answer.matches %}
-    <ul>{% for hit in claim_answer.matches %}<li><a class="summary-cite" href="#{{ hit.evidence_number }}">{{ hit.evidence_number }}</a> {{ hit.title }}: {{ hit.excerpt }}</li>{% endfor %}</ul>
-    {% else %}
-    <p class="summary-empty">No evidence notes matched your question.</p>
     {% endif %}
+    {% if claim_answer is none or claim_answer.search_mode != 'meaning' %}<p class="summary-banner" role="status">{{ search_banner }}</p>{% endif %}
+    {% if claim_answer is not none and claim_answer.matches %}
+    <h3>{% if claim_answer.fallback_used %}Closest records{% else %}Closest policy wording{% endif %}</h3>
+    <p class="summary-empty">Shown as written. Whether the wording applies to this loss is for a person to decide.</p>
+    <ul>{% for hit in claim_answer.matches %}<li>{% if hit.passage_id %}<details><summary>{{ hit.title }} <code>{{ hit.passage_id }}</code></summary><p class="passage-text">{{ hit.excerpt }}</p></details>{% else %}<a class="summary-cite" href="#{{ hit.evidence_number }}">{{ hit.evidence_number }}</a> {{ hit.title }}: {{ hit.excerpt }}{% endif %}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="summary-empty">No {% if claim_answer is none or claim_answer.fallback_used %}evidence notes or {% endif %}policy wording matched your question.</p>
     {% endif %}
   </div>
   {% endif %}

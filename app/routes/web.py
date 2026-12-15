@@ -22,6 +22,7 @@ from app.modernization.claim_question import (
     answer_question,
     clean_question,
 )
+from app.modernization.claim_search import SEARCH_FALLBACK_BANNER
 from app.modernization.claim_summary import FALLBACK_BANNER, build_claim_summary
 from app.modernization.policy_documents import policy_documents
 from app.routes.context import page_context
@@ -205,6 +206,7 @@ def render_claim_page(request: Request, claim_number: str, **extra):
             document_choice=document_choice,
             summary_banner=FALLBACK_BANNER,
             answer_banner=ANSWER_FALLBACK_BANNER,
+            search_banner=SEARCH_FALLBACK_BANNER,
             question_max_chars=QUESTION_MAX_CHARS,
             transitions=transitions,
             evidence_statuses=[EvidenceStatus.VERIFIED.value, EvidenceStatus.REJECTED.value],

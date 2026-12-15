@@ -36,18 +36,23 @@ def claim(request: Request, claim_number: str):
 @router.get("/claims/{claim_number}/retrieval")
 def retrieval(request: Request, claim_number: str, q: str = Query(min_length=2, max_length=200)):
     require_permission(request, Permission.VIEW_CLAIM)
-    hits = request.app.state.retriever.search(claim_number, q)
+    outcome = request.app.state.retriever.find(claim_number, q)
     return {
-        "mode": "deterministic-keyword-baseline",
-        "limitations": "No embeddings, semantic retrieval, reranking, or production corpus.",
+        "mode": outcome.mode,
+        "reason": outcome.reason,
+        "limitations": (
+            "Searches only this claim's evidence notes and the one policy document chosen for "
+            "its loss date. Results are the closest records, not an answer or a decision."
+        ),
         "hits": [
             {
                 "evidence_number": hit.evidence_number,
+                "passage_id": hit.passage_id,
                 "title": hit.title,
                 "excerpt": hit.excerpt,
                 "score": hit.score,
             }
-            for hit in hits
+            for hit in outcome.hits
         ],
     }
 

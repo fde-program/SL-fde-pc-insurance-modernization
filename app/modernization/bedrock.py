@@ -1,7 +1,8 @@
-"""Amazon Bedrock Converse calls through the FDE gateway, standard library only.
+"""Amazon Bedrock calls through the FDE gateway, standard library only.
 
 The gateway takes the normal Converse request at
-``{FDE_GATEWAY_BASE_URL}/bedrock/model/{model ID}/converse`` with a Bearer key.
+``{FDE_GATEWAY_BASE_URL}/bedrock/model/{model ID}/converse`` with a Bearer key, and the
+normal InvokeModel request for text embeddings at ``.../invoke``.
 
 The key and the gateway address are read from the environment on every call. They are
 never stored on this object, put in an exception message, or logged. Any failure raises
@@ -11,12 +12,14 @@ never stored on this object, put in an exception message, or logged. Any failure
 from __future__ import annotations
 
 import json
+import math
 import os
 import ssl
 import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -34,6 +37,14 @@ DEFAULT_TIMEOUT_SECONDS = 8.0
 # Amazon Bedrock pricing page for the region before relying on reported costs.
 INPUT_USD_PER_1K = 0.00006
 OUTPUT_USD_PER_1K = 0.00024
+# Titan Text Embeddings V2 through the gateway's InvokeModel path. Price: us-east-1,
+# on-demand, USD per 1,000 input tokens, checked 2026-12-15 in the AWS price list for
+# Amazon Bedrock (published 2026-12-11, usage type USE1-TitanEmbeddingV2-Text-input-tokens).
+EMBEDDING_MODEL_ID = "amazon.titan-embed-text-v2:0"
+EMBEDDING_PRICE_REGION = "us-east-1"
+EMBEDDING_PRICE_CHECKED = "2026-12-15"
+EMBEDDING_USD_PER_1K = 0.00002
+EMBEDDING_DIMENSIONS = 512
 # Only a finished answer is read. One cut off at the token limit may end mid-line or
 # mid-citation; any other stop (a guardrail, a content filter) is not an answer.
 FINISHED_STOP_REASONS = frozenset({"end_turn", "stop_sequence"})
@@ -107,6 +118,44 @@ def _base_url() -> str:
     return base_url
 
 
+def _model_url(model_id: str, action: str) -> str:
+    return f"{_base_url()}/bedrock/model/{quote(model_id, safe='')}/{action}"
+
+
+def _post(model_id: str, action: str, body: bytes, opener: Opener, timeout_seconds: float) -> bytes:
+    """One authorized call; every failure is a ``BedrockUnavailable`` with a short reason."""
+    key = os.environ.get(KEY_ENV, "").strip()
+    if not key:
+        raise BedrockUnavailable("No gateway key is configured.", reason="no_key")
+    http_request = urllib.request.Request(  # noqa: S310 - _base_url allows https only
+        _model_url(model_id, action),
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {key}",
+            "User-Agent": USER_AGENT,
+        },
+    )
+    try:
+        with opener(http_request, timeout=timeout_seconds) as response:
+            return response.read()
+    except urllib.error.HTTPError as exc:
+        raise BedrockUnavailable(
+            f"Bedrock returned HTTP {exc.code}.", reason="http_error"
+        ) from None
+    except (TimeoutError, urllib.error.URLError, OSError) as exc:
+        # urllib wraps a connect timeout in URLError; anything else is a network failure.
+        timed_out = isinstance(exc, TimeoutError) or isinstance(
+            getattr(exc, "reason", None), TimeoutError
+        )
+        raise BedrockUnavailable(
+            "Bedrock could not be reached in time.",
+            reason="timeout" if timed_out else "http_error",
+        ) from None
+
+
 class BedrockConverseGateway:
     def __init__(
         self,
@@ -124,8 +173,7 @@ class BedrockConverseGateway:
 
     @property
     def endpoint(self) -> str:
-        model = quote(self.model_id, safe="")
-        return f"{_base_url()}/bedrock/model/{model}/converse"
+        return _model_url(self.model_id, "converse")
 
     def _body(self, request: ModelRequest) -> bytes:
         payload: dict[str, Any] = {
@@ -137,36 +185,9 @@ class BedrockConverseGateway:
         return json.dumps(payload).encode("utf-8")
 
     def complete(self, request: ModelRequest) -> ModelResult:
-        key = os.environ.get(KEY_ENV, "").strip()
-        if not key:
-            raise BedrockUnavailable("No gateway key is configured.", reason="no_key")
-        http_request = urllib.request.Request(  # noqa: S310 - _base_url allows https only
-            self.endpoint,
-            data=self._body(request),
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Authorization": f"Bearer {key}",
-                "User-Agent": USER_AGENT,
-            },
+        raw = _post(
+            self.model_id, "converse", self._body(request), self._opener, self.timeout_seconds
         )
-        try:
-            with self._opener(http_request, timeout=self.timeout_seconds) as response:
-                raw = response.read()
-        except urllib.error.HTTPError as exc:
-            raise BedrockUnavailable(
-                f"Bedrock returned HTTP {exc.code}.", reason="http_error"
-            ) from None
-        except (TimeoutError, urllib.error.URLError, OSError) as exc:
-            # urllib wraps a connect timeout in URLError; anything else is a network failure.
-            timed_out = isinstance(exc, TimeoutError) or isinstance(
-                getattr(exc, "reason", None), TimeoutError
-            )
-            raise BedrockUnavailable(
-                "Bedrock could not be reached in time.",
-                reason="timeout" if timed_out else "http_error",
-            ) from None
         unreadable = BedrockUnavailable("Bedrock returned an unreadable answer.", reason="error")
         try:
             data = json.loads(raw)
@@ -204,3 +225,41 @@ class BedrockConverseGateway:
             estimated_cost_usd=estimate_cost_usd(input_tokens, output_tokens),
             fallback_used=False,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class Embedding:
+    vector: tuple[float, ...]
+    cost_usd: float
+
+
+class TitanEmbedder:
+    """One text to one vector. The caller redacts the text first."""
+
+    model_id = EMBEDDING_MODEL_ID
+    dimensions = EMBEDDING_DIMENSIONS
+
+    def __init__(
+        self, *, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS, opener: Opener | None = None
+    ) -> None:
+        self.timeout_seconds = timeout_seconds
+        self._opener = opener or _default_opener()
+
+    def embed(self, text: str) -> Embedding:
+        body = {"inputText": text, "dimensions": self.dimensions, "normalize": True}
+        raw = _post(
+            self.model_id,
+            "invoke",
+            json.dumps(body).encode("utf-8"),
+            self._opener,
+            self.timeout_seconds,
+        )
+        try:
+            data = json.loads(raw)
+            vector = tuple(float(value) for value in data["embedding"])
+            tokens = int(data["inputTextTokenCount"])
+        except (ValueError, KeyError, TypeError):
+            vector, tokens = (), 0
+        if len(vector) != self.dimensions or not all(map(math.isfinite, vector)):
+            raise BedrockUnavailable("Bedrock returned an unreadable vector.", reason="error")
+        return Embedding(vector, tokens / 1000 * EMBEDDING_USD_PER_1K)

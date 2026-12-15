@@ -102,6 +102,19 @@ claim_question claim=JVM-CL-260014 model=keyword-retriever cost_usd=0.000000 fal
 
 With a key, `model` is the Bedrock model and `cost_usd` the estimated cost, as above.
 
+Each search (one per question, and one per call to the retrieval endpoint) writes
+one line on the `app.claim_search` logger:
+
+```text
+claim_search claim=JVM-CL-260014 mode=meaning cost_usd=0.00000020 reason=none
+```
+
+`mode` is `meaning` (Titan Text Embeddings V2 through the FDE gateway) or `words`
+(whole-word matching, not AI); `reason` says why words were used. The first search
+on a claim embeds its notes and policy passages, so it costs more and takes longer.
+After that only the question, and any new or changed record, is embedded. The
+vectors are in `.local/embeddings.db`, which can be deleted at any time.
+
 `reason` says why the fallback ran, as a short code and never the answer text:
 
 | Reason | Meaning |
@@ -123,12 +136,13 @@ With a key, `model` is the Bedrock model and `cost_usd` the estimated cost, as a
 
 A non-zero `cost_usd` with `fallback=True` means Bedrock answered and was paid for, and the output checks rejected the answer; `reason` says which check.
 
-Both loggers print at INFO when the app is started with `uv run python run.py`.
+All three loggers print at INFO when the app is started with `uv run python run.py`.
 A question re-renders the claim page, so it also rebuilds the summary: two model
-calls per question until summaries are cached.
+calls and one embedding call per question until summaries are cached.
 
 Cost is estimated from the token counts Bedrock returns, using the per-1,000-token
-prices in `app/modernization/bedrock.py`. Confirm those against the current
+prices in `app/modernization/bedrock.py`. The embedding price there records its
+region and the date it was checked. Confirm the summary model's prices against the current
 Bedrock pricing page for your region before reporting spend.
 
 ## Reset

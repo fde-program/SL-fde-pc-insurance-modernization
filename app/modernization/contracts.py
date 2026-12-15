@@ -63,6 +63,21 @@ class RetrievalHit:
     title: str
     excerpt: str
     score: float
+    # Set instead of evidence_number when the record is a policy passage.
+    passage_id: str = ""
+
+
+MEANING_MODE = "meaning"
+WORDS_MODE = "words"
+
+
+@dataclass(frozen=True, slots=True)
+class SearchOutcome:
+    hits: tuple[RetrievalHit, ...]
+    mode: str
+    # Short loggable code for why words were matched instead of meaning, or "none".
+    reason: str
+    cost_usd: float = 0.0
 
 
 class EvidenceRetriever(Protocol):
@@ -72,6 +87,11 @@ class EvidenceRetriever(Protocol):
     """
 
     def search(self, claim_number: str, query: str, *, limit: int = 5) -> list[RetrievalHit]: ...
+
+    def find(self, claim_number: str, query: str, *, limit: int = 5) -> SearchOutcome:
+        """``search`` plus how it ran. A search without a model is always a word match."""
+        hits = self.search(claim_number, query, limit=limit)
+        return SearchOutcome(tuple(hits), WORDS_MODE, "no_key")
 
 
 @dataclass(frozen=True, slots=True)

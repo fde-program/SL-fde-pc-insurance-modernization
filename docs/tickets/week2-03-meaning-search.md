@@ -25,9 +25,8 @@ evidence notes and the passages of its chosen document.
 - **Per question:** one embedding call on the redacted question, with the same
   timeout and fallback reasons as Week 1 (`no_key`, `timeout`, `http_error`).
 - **Local fallback, clearly labelled.** With no FDE gateway key in `.env`, an
-  error or a timeout,
-  search uses whole-word matching with common words ignored (`the`, `for`,
-  `you`), never word fragments. Results show the banner "Meaning-based search
+  error or a timeout, search uses whole-word matching with common words ignored
+  (`the`, `for`, `you`), never word fragments. Results show the banner "Meaning-based search
   unavailable. Showing word matches (not AI)."
 - **Logs:** one line per question with claim number, search mode, cost and
   reason code. No question text, no passage text.
@@ -37,8 +36,8 @@ evidence notes and the passages of its chosen document.
 - The search is added to `SEARCH_MODES` in `tests/test_no_cross_policy.py` (once
   with a fake embedder, once for the local fallback) and passes every test there.
 - The three caller-worded questions from the honest read return the
-  passage we expect in the top 3 with the FDE gateway key in `.env`: Coverage B and the falling-branch
-  wording; the deductible; roof year and loss settlement.
+  passage we expect in the top 3 with the FDE gateway key in `.env`: Coverage B
+  and the falling-branch wording; the deductible; roof year and loss settlement.
 - With no FDE gateway key in `.env`, the fallback runs and shows its banner.
   Tests pass without a key and never load `.env`.
 - Fallback tests prove fragments don't match: "the" doesn't match

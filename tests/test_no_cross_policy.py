@@ -12,9 +12,11 @@ A hit must name its record in ``evidence_number`` or ``passage_id``
 (``<document ID>#<section>``); a hit that names neither fails.
 """
 
+import hashlib
 import html
 import importlib
 import inspect
+import math
 import pkgutil
 import re
 from datetime import date
@@ -26,9 +28,11 @@ import app as app_package
 from app.config import Settings
 from app.db import transaction
 from app.main import create_app
+from app.modernization.bedrock import Embedding
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import FEATURE
-from app.modernization.contracts import ModelResult, RetrievalHit
+from app.modernization.claim_search import ClaimSearch
+from app.modernization.contracts import EvidenceRetriever, ModelResult, RetrievalHit
 from app.modernization.local_baseline import KeywordEvidenceRetriever
 from app.modernization.policy_documents import (
     POLICY_DOCUMENTS_DIR,
@@ -38,12 +42,44 @@ from app.modernization.policy_documents import (
 from app.seed import CLAIMS, EVIDENCE, POLICIES, seed_database
 from tests.conftest import choose_role, csrf_from
 
+OTHER_POLICY = "JVM-HO-34968"
+
+
+class OtherPolicyFirstEmbedder:
+    """A fake model, no key needed, that always ranks other claims' records highest.
+
+    Closest to every question: the passages of JVM-HO-34968, then the notes on the claims
+    this file adds. Every other record lands further away, at a fixed spot of its own.
+    """
+
+    model_id = "fake-embedder"
+    dimensions = 2
+
+    def embed(self, text):
+        if not text.startswith("JVM-DOC-") and ": " not in text[:40]:
+            angle = 0.0  # A question.
+        elif text.startswith(f"JVM-DOC-{OTHER_POLICY[4:]}"):
+            angle = 0.01
+        elif "Statement for JVM-CL-9" in text:
+            angle = 0.02
+        else:
+            angle = 0.5 + int(hashlib.sha256(text.encode()).hexdigest()[:6], 16) / 0xFFFFFF
+        return Embedding((math.cos(angle), math.sin(angle)), 0.0)
+
+
+def build_claim_search(app, embedder=None):
+    cache_path = app.state.settings.database_path.with_name("embeddings.db")
+    return ClaimSearch(app.state.repositories, cache_path=cache_path, embedder=embedder)
+
+
 # Name -> (search class, how to build one for an app).
 SEARCH_MODES = {
     "keyword": (
         KeywordEvidenceRetriever,
         lambda app: KeywordEvidenceRetriever(app.state.repositories),
     ),
+    "words": (ClaimSearch, build_claim_search),
+    "meaning": (ClaimSearch, lambda app: build_claim_search(app, OtherPolicyFirstEmbedder())),
 }
 
 TODAY = date(2026, 12, 15)
@@ -375,7 +411,7 @@ def test_every_search_in_the_app_is_covered_here(app):
     assert type(app.state.retriever) in covered
 
 
-class LeakySearch:
+class LeakySearch(EvidenceRetriever):
     """Ranks every claim's notes together, as an unfiltered index would."""
 
     def __init__(self, app, *, trim):
@@ -393,6 +429,20 @@ class LeakySearch:
             own = {item["evidence_number"] for item in claim["evidence"]}
             hits = [hit for hit in hits if hit.evidence_number in own]
         return hits
+
+
+def test_the_meaning_mode_runs_and_its_fake_model_favours_another_policy(crowded_app):
+    embedder = OtherPolicyFirstEmbedder()
+    search = build_claim_search(crowded_app, embedder)
+    assert search.find("JVM-CL-260014", GENERIC).mode == "meaning"
+    question = embedder.embed(OTHER_POLICY_QUESTION).vector
+
+    def closeness(document_id):
+        (document,) = [d for d in policy_documents() if d.document_id == document_id]
+        vectors = [embedder.embed(passage.text).vector for passage in document.passages]
+        return [sum(a * b for a, b in zip(question, v, strict=True)) for v in vectors]
+
+    assert min(closeness("JVM-DOC-HO-34968-2026")) > max(closeness("JVM-DOC-HO-20481-2026"))
 
 
 def test_the_checks_catch_a_search_that_leaks(crowded_app, monkeypatch):

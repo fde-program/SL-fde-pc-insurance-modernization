@@ -15,8 +15,9 @@ Same rules as the claim summary (CLAUDE.md, docs/adr/0002-human-authority.md):
   an unmigrated limit or deductible, no figure may sit with a coverage or
   insured-value word, so the model can never put a figure on what the records do
   not hold.
-* No key, an error, a timeout or a rejected answer falls back to the keyword
-  evidence matches under a labeled banner.
+* No key, an error, a timeout or a rejected answer falls back to the
+  claim's closest records (``claim_search``) under a labeled banner. An answer that
+  passes is shown with the closest policy wording, which the model has not seen.
 * The log line carries only claim number, model, cost, fallback and a short
   fallback reason: never the question or the answer.
 """
@@ -25,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from app.legacy.coverage import CoverageView
@@ -48,17 +49,19 @@ from app.modernization.claim_summary import (
     unmigrated_coverage,
 )
 from app.modernization.contracts import (
+    WORDS_MODE,
     EvidenceRetriever,
     ModelGateway,
     ModelRequest,
     RetrievalHit,
+    SearchOutcome,
 )
 from app.modernization.local_baseline import DeterministicSummaryGateway
 
 logger = logging.getLogger("app.claim_question")
 
 QUESTION_MAX_CHARS = 300
-ANSWER_FALLBACK_BANNER = "AI answer unavailable. Showing matching evidence notes (not AI)."
+ANSWER_FALLBACK_BANNER = "AI answer unavailable. Showing the closest records (not AI answers)."
 FEATURE = "claim-question"
 PROMPT_VERSION = "claim-question-v2"
 MAX_OUTPUT_TOKENS = 400
@@ -116,6 +119,7 @@ class ClaimAnswer:
     fallback_used: bool
     # Short loggable code for why the fallback ran; "none" when it did not.
     fallback_reason: str = "none"
+    search_mode: str = WORDS_MODE
 
 
 def clean_question(raw: str) -> str:
@@ -210,22 +214,13 @@ def check_question_answer(
     return tuple(lines)
 
 
-def _matches(
-    claim: dict[str, Any], question: str, retriever: EvidenceRetriever
-) -> tuple[RetrievalHit, ...]:
+def _find(claim: dict[str, Any], question: str, retriever: EvidenceRetriever) -> SearchOutcome:
     try:
-        hits = retriever.search(claim["claim_number"], question, limit=MATCH_LIMIT)
-    except Exception:  # The fallback must never break the page either.
-        return ()
-    return tuple(
-        RetrievalHit(
-            evidence_number=hit.evidence_number,
-            title=hit.title,
-            excerpt=strip_migration_tag(hit.excerpt),
-            score=hit.score,
-        )
-        for hit in hits
-    )
+        outcome = retriever.find(claim["claim_number"], question, limit=MATCH_LIMIT)
+    except Exception:  # The search must never break the page either.
+        return SearchOutcome((), WORDS_MODE, "internal_error")
+    hits = tuple(replace(hit, excerpt=strip_migration_tag(hit.excerpt)) for hit in outcome.hits)
+    return replace(outcome, hits=hits)
 
 
 def answer_question(
@@ -235,7 +230,7 @@ def answer_question(
     gateway: ModelGateway,
     retriever: EvidenceRetriever,
 ) -> ClaimAnswer:
-    """Answer from the model when it passes the checks; otherwise show keyword matches."""
+    """Answer from the model when it passes the checks; always find the closest records."""
     model, cost = FALLBACK_MODEL, 0.0
     lines: tuple[AnswerLine, ...] = ()
     # The app starts with the local gateway only when no gateway key is set.
@@ -258,10 +253,13 @@ def answer_question(
             reason = "none"
         except Exception as exc:  # Errors, timeouts and rejected answers all fall back.
             lines, reason = (), fallback_reason(exc, logger)
+    found = _find(claim, question, retriever)
     answer = ClaimAnswer(
         claim_number=claim["claim_number"],
         lines=lines,
-        matches=() if lines else _matches(claim, question, retriever),
+        # An answer already cites its evidence notes, so only policy wording is added to it.
+        matches=tuple(hit for hit in found.hits if hit.passage_id or not lines),
+        search_mode=found.mode,
         model=model,
         estimated_cost_usd=round(cost, 6),
         fallback_used=reason != "none",

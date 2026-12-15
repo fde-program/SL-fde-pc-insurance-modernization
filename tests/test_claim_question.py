@@ -174,7 +174,7 @@ def test_fallback_shows_matching_evidence_notes(client, app, gateway):
 def test_fallback_says_so_when_nothing_matches(client):
     section = answer_section(ask(client, "zzzz qqqq").text)
     assert ANSWER_FALLBACK_BANNER in section
-    assert "No evidence notes matched your question." in section
+    assert "No evidence notes or policy wording matched your question." in section
 
 
 def test_fallback_excerpts_drop_migration_tags(client):

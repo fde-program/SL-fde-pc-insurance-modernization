@@ -50,6 +50,7 @@ Templates and static assets depend on route-provided view models. They do not ca
 | Change the claim summary | `app/modernization/claim_summary.py` | `app/modernization/bedrock.py`, `tests/test_claim_summary.py`, `tests/test_summary_output_checks.py`, `tests/test_bedrock_gateway.py` |
 | Change "Ask about this claim" | `app/modernization/claim_question.py` | `app/routes/web.py` (`ask_about_claim`), `app/templates/claim_detail.html`, `tests/test_claim_question.py` |
 | Change how policy documents are split or redacted | `app/modernization/policy_documents.py` | `scripts/policy_passages.py`, `tests/test_policy_documents.py` |
+| Change how a claim's records are searched | `app/modernization/claim_search.py` | `app/modernization/bedrock.py` (`TitanEmbedder`), `tests/test_claim_search.py`, `tests/test_no_cross_policy.py` |
 | Change which policy document a claim gets | `app/modernization/claim_document.py` | `app/routes/web.py` (`render_claim_page`), `app/templates/claim_detail.html`, `tests/test_claim_document.py` |
 | Reproduce an operational pressure | `docs/operations.md` | `scripts/pressure.py`, `scripts/mirror_import.py`, `scripts/dispatch_outbox.py` |
 | Touch a legacy contract | `docs/adr/0004-fnol-v1-compatibility.md` | `app/legacy/`, `tests/test_fnol_v1.py`, `tests/test_mirror_import.py` |

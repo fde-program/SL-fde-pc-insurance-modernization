@@ -284,6 +284,9 @@ html.js [data-disclosure-panel]:not(.is-open) { display: none; }
 .claim-question form { display: grid; gap: var(--space-sm); max-width: 48rem; }
 .question-answer { margin-top: var(--space-lg); padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); }
 .question-answer ul { display: grid; gap: var(--space-xs); margin: 0; padding-left: var(--space-lg); }
+.question-answer h3 { margin: var(--space-lg) 0 var(--space-xs); }
+.question-answer ul + .summary-banner { margin-top: var(--space-lg); }
+.passage-text { margin: var(--space-sm) 0; white-space: pre-wrap; overflow-wrap: break-word; }
 .evidence-ledger { display: grid; border-top: 1px solid var(--color-ink); }
 .evidence-entry { padding: var(--space-xl) 0; border-bottom: 1px solid var(--color-rule); }
 .evidence-entry > header { display: flex; align-items: start; justify-content: space-between; gap: var(--space-lg); }

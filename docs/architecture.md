@@ -24,7 +24,7 @@ Claim page summary (server side)
 
 Modernization seams
   -> deterministic ModelGateway fallback
-  -> keyword EvidenceRetriever
+  -> claim search: Titan embeddings through the FDE gateway, whole-word fallback
   -> read-only tool schemas
   -> empty workflow checkpoint protocol
   -> relational relationship export (predates bridge/outbox/mirror tables)
@@ -40,7 +40,7 @@ Modernization seams
 
 ## Honest limits
 
-SQLite is not PostgreSQL. It serializes writes differently, lacks comparable operational behavior, and is not a production scaling claim. The keyword retriever is not Chroma or semantic retrieval. The relationship export is not Neo4j or GraphRAG. The deterministic gateway is not a model; it is the labeled fallback for the claim summary. The outbox dispatcher writes a local ledger file; it is not Kafka, a broker, or a payments connection. The Polaris mirror is fed by committed fixture files; there is no live policy-administration feed. The application has no production identity provider, hosted telemetry backend, or external document store. Its only network call is the optional claim summary request to Amazon Bedrock through the FDE gateway (`app/modernization/bedrock.py`), made server side and only when `FDE_GATEWAY_KEY` is set; without it, nothing leaves the machine and tests never need it.
+SQLite is not PostgreSQL. It serializes writes differently, lacks comparable operational behavior, and is not a production scaling claim. Claim search compares one claim's records in memory from a local cache file; it is not a vector database. Its word fallback is not semantic retrieval. The relationship export is not Neo4j or GraphRAG. The deterministic gateway is not a model; it is the labeled fallback for the claim summary. The outbox dispatcher writes a local ledger file; it is not Kafka, a broker, or a payments connection. The Polaris mirror is fed by committed fixture files; there is no live policy-administration feed. The application has no production identity provider, hosted telemetry backend, or external document store. Its only network calls are the optional summary, question and text embedding requests to Amazon Bedrock through the FDE gateway (`app/modernization/bedrock.py`), made server side and only when `FDE_GATEWAY_KEY` is set; without it, nothing leaves the machine and tests never need it.
 
 ## Inherited constraints
 

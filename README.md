@@ -75,7 +75,7 @@ Each pressure, its trigger/masking/symptom breakdown, and where its evidence lan
 
 ## Policy documents
 
-Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). `app/modernization/policy_documents.py` splits them into passages with names and addresses removed; the claim page shows which document applies on the loss date, but the app does not search them yet. `uv run python -m scripts.policy_passages` prints the passage counts.
+Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). `app/modernization/policy_documents.py` splits them into passages with names and addresses removed; the claim page shows which document applies on the loss date, and "Ask about this claim" searches that document's passages with the claim's evidence notes. `uv run python -m scripts.policy_passages` prints the passage counts.
 
 ## Inspect state
 
@@ -104,11 +104,11 @@ The tests cover business behavior, direct authorization failures, CSRF, escaped 
 | Kind | Included |
 | --- | --- |
 | Built | policy/claim/evidence journey, role authorization, CSRF, audit log, deterministic mixed-generation seed, same-origin UI/API, sequenced Polaris mirror import, pinned FNOL v1 bridge with dedupe/drift conflicts, transactional payment outbox with at-least-once dispatcher |
-| Local stand-ins | extractive summary fallback, keyword evidence retrieval, recorded surge replay, extract fixtures, file-ledger dispatch |
+| Local stand-ins | extractive summary fallback, whole-word search fallback, recorded surge replay, extract fixtures, file-ledger dispatch |
 | Inherited legacy | generation-1 coverage snapshots and the unmigrated-limit sentinel, paused evidence-checksum backfill, AS400 case references, the v1 wire dialect |
-| Not built yet | model provider gateway, semantic retrieval and evaluation, agent tooling, durable orchestration, graph store, cloud deployment |
+| Not built yet | retrieval evaluation, answers that cite policy passages, agent tooling, durable orchestration, graph store, cloud deployment |
 
-SQLite is not PostgreSQL. The keyword retriever is not semantic retrieval. The relationship export is not a graph database. The outbox ledger file is not Kafka. The mirror import reads committed fixtures, not a live feed. The role picker is not production authentication. See [docs/architecture.md](docs/architecture.md).
+SQLite is not PostgreSQL. The word-match fallback is not semantic retrieval. The relationship export is not a graph database. The outbox ledger file is not Kafka. The mirror import reads committed fixtures, not a live feed. The role picker is not production authentication. See [docs/architecture.md](docs/architecture.md).
 
 ## Documentation
 

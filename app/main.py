@@ -11,11 +11,11 @@ from app.config import STATIC_DIR, TEMPLATES_DIR, Settings
 from app.domain import ALLOWED_TRANSITIONS
 from app.legacy.coverage import coverage_view
 from app.legacy.fnol_v1 import FnolBridgeService
-from app.modernization.bedrock import BedrockConverseGateway
+from app.modernization.bedrock import BedrockConverseGateway, TitanEmbedder
+from app.modernization.claim_search import ClaimSearch
 from app.modernization.local_baseline import (
     TOOL_SPECS,
     DeterministicSummaryGateway,
-    KeywordEvidenceRetriever,
 )
 from app.repositories import Repositories
 from app.routes import api, api_v1, web
@@ -68,7 +68,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if active_settings.bedrock_enabled
         else DeterministicSummaryGateway()
     )
-    app.state.retriever = KeywordEvidenceRetriever(repositories)
+    app.state.retriever = ClaimSearch(
+        repositories,
+        cache_path=active_settings.database_path.with_name("embeddings.db"),
+        embedder=TitanEmbedder() if active_settings.bedrock_enabled else None,
+    )
     app.state.tool_specs = TOOL_SPECS
     app.state.allowed_transitions = ALLOWED_TRANSITIONS
 

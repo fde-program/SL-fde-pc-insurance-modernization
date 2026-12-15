@@ -6,9 +6,9 @@ from uvicorn.config import LOGGING_CONFIG
 
 from app.env_file import load_env_file
 
-# Only these loggers are raised to INFO. Each line carries claim number, model, cost
-# and whether the fallback was used, and nothing else (see app/modernization/).
-INFO_LOGGERS = ("app.claim_summary", "app.claim_question")
+# Only these loggers are raised to INFO. Each line carries claim number, model or search
+# mode, cost and whether or why a fallback was used, and nothing else (app/modernization/).
+INFO_LOGGERS = ("app.claim_summary", "app.claim_question", "app.claim_search")
 
 
 def log_config() -> dict[str, Any]:
