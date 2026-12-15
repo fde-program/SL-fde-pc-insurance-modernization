@@ -15,6 +15,7 @@ from app.auth import (
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
+from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import (
     ANSWER_FALLBACK_BANNER,
     QUESTION_MAX_CHARS,
@@ -22,6 +23,7 @@ from app.modernization.claim_question import (
     clean_question,
 )
 from app.modernization.claim_summary import FALLBACK_BANNER, build_claim_summary
+from app.modernization.policy_documents import policy_documents
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -186,6 +188,10 @@ def render_claim_page(request: Request, claim_number: str, **extra):
         claim_summary = build_claim_summary(claim, snapshot_view, request.app.state.model_gateway)
     except Exception:  # The summary is advisory; the claim page must always render.
         claim_summary = None
+    try:
+        document_choice = document_for_claim(claim, policy_documents())
+    except Exception:  # Same rule: a document problem must not take the claim page down.
+        document_choice = None
     return templates(request).TemplateResponse(
         request,
         "claim_detail.html",
@@ -196,6 +202,7 @@ def render_claim_page(request: Request, claim_number: str, **extra):
             snapshot_view=snapshot_view,
             mirror_diverged=mirror_diverged,
             claim_summary=claim_summary,
+            document_choice=document_choice,
             summary_banner=FALLBACK_BANNER,
             answer_banner=ANSWER_FALLBACK_BANNER,
             question_max_chars=QUESTION_MAX_CHARS,

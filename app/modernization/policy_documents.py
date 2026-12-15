@@ -21,6 +21,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import cache
 from pathlib import Path
 
 from app.config import FIXTURES_DIR
@@ -120,6 +121,12 @@ def load_policy_documents(root: Path = POLICY_DOCUMENTS_DIR) -> LoadResult:
         sum(len(document.passages) for document in documents.values()),
     )
     return LoadResult(tuple(documents.values()), tuple(refusals))
+
+
+@cache
+def policy_documents() -> tuple[PolicyDocument, ...]:
+    """The documents on file, read once per run. Refused ones are logged and left out."""
+    return load_policy_documents().documents
 
 
 def load_policy_document(path: Path) -> PolicyDocument:

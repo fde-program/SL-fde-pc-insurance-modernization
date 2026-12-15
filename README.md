@@ -75,7 +75,7 @@ Each pressure, its trigger/masking/symptom breakdown, and where its evidence lan
 
 ## Policy documents
 
-Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). `app/modernization/policy_documents.py` splits them into passages with names and addresses removed; the app does not search them yet. `uv run python -m scripts.policy_passages` prints the passage counts.
+Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). `app/modernization/policy_documents.py` splits them into passages with names and addresses removed; the claim page shows which document applies on the loss date, but the app does not search them yet. `uv run python -m scripts.policy_passages` prints the passage counts.
 
 ## Inspect state
 

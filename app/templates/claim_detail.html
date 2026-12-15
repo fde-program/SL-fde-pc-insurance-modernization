@@ -31,6 +31,22 @@
   </div>
 </section>
 
+<section class="claim-summary" id="policy-document" aria-labelledby="policy-document-title" data-claim-document>
+  <div class="section-heading"><div><h2 id="policy-document-title">Policy document</h2><p>The policy as it stood on the loss date, {{ claim.incident_date }}. Coverage figures come only from the snapshot above.</p></div></div>
+  {% if document_choice is none %}
+  <p class="summary-empty">The policy document could not be looked up. The records on this page are unaffected.</p>
+  {% elif document_choice.document %}
+  <dl class="fact-grid fact-grid--compact">
+    <div><dt>Document</dt><dd><code>{{ document_choice.document.document_id }}</code></dd></div>
+    <div><dt>Policy term</dt><dd>{{ document_choice.document.term_start }} to {{ document_choice.document.term_end }}</dd></div>
+    <div><dt>Effective</dt><dd>{{ document_choice.document.effective_date }}</dd></div>
+    <div><dt>Form edition</dt><dd>{{ document_choice.document.form_edition }}</dd></div>
+  </dl>
+  {% else %}
+  <p class="summary-empty">{{ document_choice.message }}</p>
+  {% endif %}
+</section>
+
 <section class="claim-summary" aria-labelledby="summary-title" data-claim-summary>
   <div class="section-heading"><div><h2 id="summary-title">Claim summary</h2><p>Each line links to the record it comes from. The summary never recommends a decision or an amount; people decide claims.</p></div></div>
   {% if claim_summary is none or claim_summary.fallback_used %}<p class="summary-banner" role="status">{{ summary_banner }}</p>{% endif %}
