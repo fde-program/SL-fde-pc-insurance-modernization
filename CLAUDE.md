@@ -25,8 +25,8 @@
 - Policyholder name, address and AS400-* case references never go to a model or a log.
 - Never quote a dwelling limit for JVM-CL-250902; say plainly the records don't hold it.
 - Every summary line cites its evidence number; coverage lines cite the coverage snapshot, and 'missing' lines with no evidence cite the evidence register.
-- With no Bedrock key, the labeled local fallback runs. Tests never need a key.
-- The Bedrock key lives only in an environment variable, never in the repo, a log or a chat.
+- With no FDE gateway key, the labeled local fallback runs. Tests never need a key and never load `.env`.
+- Bedrock calls go through the FDE gateway. Its key (`FDE_GATEWAY_KEY`) lives only in the git-ignored `.env`, which only `run.py` loads. Never open or print `.env`, and never put the key in a commit, a log or a chat.
 
 # Compact instructions
 Keep the current task, files changed, and failing tests with their errors. Drop dead ends.
