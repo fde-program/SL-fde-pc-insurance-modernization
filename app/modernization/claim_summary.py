@@ -702,7 +702,7 @@ def build_claim_summary(
         # No gateway call is made, so nothing here comes from a model.
         about, model, cost, reason = (), "none", 0.0, "no_evidence"
     elif isinstance(gateway, DeterministicSummaryGateway):
-        # The app starts with the local gateway only when no Bedrock key is set.
+        # The app starts with the local gateway only when no gateway key is set.
         reason = "no_key"
         try:
             about, model, cost, _ = _evidence_lines(claim, gateway)

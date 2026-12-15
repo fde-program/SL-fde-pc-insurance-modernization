@@ -4,6 +4,8 @@ from typing import Any
 import uvicorn
 from uvicorn.config import LOGGING_CONFIG
 
+from app.env_file import load_env_file
+
 # Only these loggers are raised to INFO. Each line carries claim number, model, cost
 # and whether the fallback was used, and nothing else (see app/modernization/).
 INFO_LOGGERS = ("app.claim_summary", "app.claim_question")
@@ -21,5 +23,11 @@ def log_config() -> dict[str, Any]:
     return config
 
 
-if __name__ == "__main__":
+def main() -> None:
+    # Before uvicorn imports app.main, which reads the settings as it is imported.
+    load_env_file()
     uvicorn.run("app.main:app", host="127.0.0.1", port=8765, reload=False, log_config=log_config())
+
+
+if __name__ == "__main__":
+    main()

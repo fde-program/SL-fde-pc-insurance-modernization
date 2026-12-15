@@ -18,7 +18,7 @@ Polaris extract files             payment_instructions outbox
 
 Claim page summary (server side)
   -> redacted claim + evidence text -> ModelGateway
-       Bedrock Converse when AWS_BEARER_TOKEN_BEDROCK is set (optional, HTTPS)
+       Bedrock Converse through the FDE gateway when FDE_GATEWAY_KEY is set (optional, HTTPS)
        labeled deterministic fallback otherwise, or on any error, timeout or rejected answer
   -> output checks -> cited lines; coverage lines come from app/legacy/coverage.py
 
@@ -40,7 +40,7 @@ Modernization seams
 
 ## Honest limits
 
-SQLite is not PostgreSQL. It serializes writes differently, lacks comparable operational behavior, and is not a production scaling claim. The keyword retriever is not Chroma or semantic retrieval. The relationship export is not Neo4j or GraphRAG. The deterministic gateway is not a model; it is the labeled fallback for the claim summary. The outbox dispatcher writes a local ledger file; it is not Kafka, a broker, or a payments connection. The Polaris mirror is fed by committed fixture files; there is no live policy-administration feed. The application has no production identity provider, hosted telemetry backend, or external document store. Its only network call is the optional claim summary request to Amazon Bedrock (`app/modernization/bedrock.py`), made server side and only when `AWS_BEARER_TOKEN_BEDROCK` is set; without it, nothing leaves the machine and tests never need it.
+SQLite is not PostgreSQL. It serializes writes differently, lacks comparable operational behavior, and is not a production scaling claim. The keyword retriever is not Chroma or semantic retrieval. The relationship export is not Neo4j or GraphRAG. The deterministic gateway is not a model; it is the labeled fallback for the claim summary. The outbox dispatcher writes a local ledger file; it is not Kafka, a broker, or a payments connection. The Polaris mirror is fed by committed fixture files; there is no live policy-administration feed. The application has no production identity provider, hosted telemetry backend, or external document store. Its only network call is the optional claim summary request to Amazon Bedrock through the FDE gateway (`app/modernization/bedrock.py`), made server side and only when `FDE_GATEWAY_KEY` is set; without it, nothing leaves the machine and tests never need it.
 
 ## Inherited constraints
 

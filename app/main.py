@@ -64,9 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.evidence_service = EvidenceService(repositories)
     app.state.fnol_bridge = FnolBridgeService(repositories, app.state.claim_service)
     app.state.model_gateway = (
-        BedrockConverseGateway(
-            region=active_settings.bedrock_region, model_id=active_settings.bedrock_model_id
-        )
+        BedrockConverseGateway(model_id=active_settings.bedrock_model_id)
         if active_settings.bedrock_enabled
         else DeterministicSummaryGateway()
     )

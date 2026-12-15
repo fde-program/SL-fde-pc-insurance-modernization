@@ -38,8 +38,8 @@ better (see the [honest read](honest-read.md)):
    latest version whose effective date is on or before the loss date. Never
    "newest wins", never a future-dated amendment. If nothing qualifies, the
    answer says so. ([Ticket 2](../tickets/week2-02-document-for-claim.md))
-3. **Search by meaning.** Bedrock embeddings, built once and cached. With no
-   key, a clearly labelled local fallback that matches whole words only.
+3. **Search by meaning.** Bedrock embeddings through the FDE gateway, built once and
+   cached. With no FDE gateway key in `.env`, a clearly labelled local fallback that matches whole words only.
    ([Ticket 3](../tickets/week2-03-meaning-search.md))
 4. **Cited passages.** Every answer line that uses policy wording cites the
    exact document and passage, and the link opens that passage.
@@ -76,8 +76,8 @@ These carry over from Week 1 and CLAUDE.md and apply to policy text too:
 - **Every line cites its source**, and a citation must point to something
   belonging to this claim: its evidence, its coverage snapshot, or a passage in
   its chosen policy document.
-- **No key, no problem.** Without `AWS_BEARER_TOKEN_BEDROCK` the labelled local
-  fallback runs, and tests never need a key.
+- **No key, no problem.** Without the FDE gateway key in `.env`, the labelled
+  local fallback runs. Tests never load `.env` and never need a key.
 
 ## Vector store decision
 

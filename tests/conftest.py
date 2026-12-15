@@ -12,9 +12,9 @@ from app.seed import seed_database
 
 @pytest.fixture(autouse=True)
 def _no_bedrock_key(monkeypatch):
-    """Tests never need or use a real Bedrock key, even if the developer has one set."""
-    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
-    monkeypatch.delenv("AWS_REGION", raising=False)
+    """Tests never need or use a real key, even if the developer has one set."""
+    for name in ("FDE_GATEWAY_BASE_URL", "FDE_GATEWAY_KEY", "AWS_BEARER_TOKEN_BEDROCK"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

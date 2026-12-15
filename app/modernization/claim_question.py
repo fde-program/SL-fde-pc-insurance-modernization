@@ -238,7 +238,7 @@ def answer_question(
     """Answer from the model when it passes the checks; otherwise show keyword matches."""
     model, cost = FALLBACK_MODEL, 0.0
     lines: tuple[AnswerLine, ...] = ()
-    # The app starts with the local gateway only when no Bedrock key is set.
+    # The app starts with the local gateway only when no gateway key is set.
     reason = "no_key"
     if not isinstance(gateway, DeterministicSummaryGateway):
         try:

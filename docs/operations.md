@@ -71,12 +71,17 @@ See ADR 0005; the ledger file is a broker stand-in, not Kafka.
 
 ## Claim summary model (optional)
 
-The claim page summary uses Amazon Bedrock only when a key is present:
+The claim page summary uses Amazon Bedrock, through the FDE gateway, only
+when a key is present. `uv run python run.py` reads these from the git-ignored
+`.env` file in the repo root; a value already set in the shell wins:
 
 | Variable | Meaning |
 | --- | --- |
-| `AWS_BEARER_TOKEN_BEDROCK` | Bedrock API key, sent as a Bearer token. Set it in your shell or secret store only, never in the repo, a log, or a chat. |
-| `AWS_REGION` | Bedrock region; defaults to `us-east-1`. |
+| `FDE_GATEWAY_BASE_URL` | The gateway's HTTPS address. Calls go to `/bedrock/model/<model ID>/converse` under it. |
+| `FDE_GATEWAY_KEY` | FDE gateway key, sent as a Bearer token. Keep it in `.env` only, never in a commit, a log, or a chat. |
+
+The app does not use `AWS_BEARER_TOKEN_BEDROCK`, so an old AWS key is never sent
+to the gateway.
 
 The model is `us.amazon.nova-lite-v1:0` through the Converse API, with a
 timeout of about 8 seconds. Without the key, the labeled local fallback runs and
@@ -102,9 +107,10 @@ With a key, `model` is the Bedrock model and `cost_usd` the estimated cost, as a
 | Reason | Meaning |
 | --- | --- |
 | `none` | The model's answer passed the checks and is shown. |
-| `no_key` | No Bedrock key was set when the app started (or it has since been removed). |
+| `no_key` | No FDE gateway key was set when the app started (or it has since been removed). |
+| `no_gateway` | There is a key, but `FDE_GATEWAY_BASE_URL` is missing or is not an HTTPS address. Nothing was sent. |
 | `timeout` | Bedrock did not answer within about 8 seconds. |
-| `http_error` | Bedrock refused the call (for example HTTP 403 for an expired key) or could not be reached. |
+| `http_error` | The gateway or Bedrock refused the call (for example an expired key) or could not be reached. |
 | `truncated` | Bedrock stopped at the output token limit (`stopReason` `max_tokens`), so the answer may be cut off mid-line; none of it is read. |
 | `stopped` | Bedrock stopped for any other reason than finishing (`stopReason` not `end_turn` or `stop_sequence`, for example a guardrail or content filter); none of the answer is read. |
 | `empty` | Bedrock answered with no text. |

@@ -15,9 +15,8 @@ class Settings:
     seed_on_start: bool = True
     bridge_key: str = "local-dev-bridge-key"
     outbox_ledger_path: Path = PROJECT_ROOT / ".local" / "outbox-dispatch.log"
-    # Whether a Bedrock key is present. The key itself is never stored in settings.
+    # Whether an FDE gateway key is present. The key itself is never stored in settings.
     bedrock_enabled: bool = False
-    bedrock_region: str = "us-east-1"
     bedrock_model_id: str = "us.amazon.nova-lite-v1:0"
 
     @classmethod
@@ -37,8 +36,7 @@ class Settings:
                     str(PROJECT_ROOT / ".local" / "outbox-dispatch.log"),
                 )
             ),
-            bedrock_enabled=bool(os.getenv("AWS_BEARER_TOKEN_BEDROCK", "").strip()),
-            bedrock_region=os.getenv("AWS_REGION", "").strip() or "us-east-1",
+            bedrock_enabled=bool(os.getenv("FDE_GATEWAY_KEY", "").strip()),
         )
 
 
