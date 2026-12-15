@@ -10,7 +10,9 @@ leave our systems on the way.
 
 **Ticket.** Read every `JVM-DOC-*.md` file under `fixtures/policy_documents/`,
 both the top folder and `corpus/`, and split each into passages at its `##` and
-`###` headings. Each passage keeps:
+`###` headings. The coverage, deductible and conditions sections list separate
+rules, so each bullet or table row there is a passage of its own, with the
+section's label line and heading. Each passage keeps:
 
 - document ID and policy number, both read from the document header and
   declarations, never from the file name or folder;

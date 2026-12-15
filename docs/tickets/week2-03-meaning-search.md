@@ -26,7 +26,8 @@ evidence notes and the passages of its chosen document.
   timeout and fallback reasons as Week 1 (`no_key`, `timeout`, `http_error`).
 - **Local fallback, clearly labelled.** With no FDE gateway key in `.env`, an
   error or a timeout, search uses whole-word matching with common words ignored
-  (`the`, `for`, `you`), never word fragments. Results show the banner "Meaning-based search
+  (`the`, `for`, `you`), never word fragments. A simple plural
+  counts as the same word ("deductible" matches "Deductibles"). Results show the banner "Meaning-based search
   unavailable. Showing word matches (not AI)."
 - **Logs:** one line per question with claim number, search mode, cost and
   reason code. No question text, no passage text.

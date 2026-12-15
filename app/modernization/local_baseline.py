@@ -25,14 +25,29 @@ COMMON_WORDS = frozenset(
 
 
 def search_terms(query: str) -> set[str]:
-    return set(WORD_RE.findall(query.lower())) - COMMON_WORDS
+    return {_singular(word) for word in set(WORD_RE.findall(query.lower())) - COMMON_WORDS}
+
+
+def _singular(word: str) -> str:
+    """Undo a simple plural, so "deductible" and "deductibles" are the same whole word."""
+    if len(word) > 4 and word.endswith("ies"):
+        return f"{word[:-3]}y"
+    if len(word) > 4 and word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
 
 
 def word_score(terms: set[str], text: str) -> float:
-    """Share of the terms found in the text as whole words, never as part of a longer one."""
+    """Share of the terms found in the text as whole words, never as part of a longer one.
+
+    ``terms`` come from ``search_terms``. A simple plural counts as the same word.
+    """
     if not terms:
         return 0.0
-    return len(terms & set(WORD_RE.findall(text.lower()))) / len(terms)
+    words = {_singular(word) for word in WORD_RE.findall(text.lower())}
+    return len(terms & words) / len(terms)
 
 
 class DeterministicSummaryGateway:

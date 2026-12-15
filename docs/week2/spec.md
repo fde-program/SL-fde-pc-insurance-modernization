@@ -86,7 +86,7 @@ These carry over from Week 1 and CLAUDE.md and apply to policy text too:
 Passage embeddings live in one cache file under `.local/`, as
 [ticket 3](../tickets/week2-03-meaning-search.md) describes. Reasons:
 
-- **The sample is small.** About 2,000 passages can be compared one by one,
+- **The sample is small.** About 4,600 passages can be compared one by one,
   with no search index.
 - **We filter to one policy first.** Search sees only the claim's evidence
   notes and its one chosen document, so each question compares a handful of
@@ -174,7 +174,7 @@ quotes the wrong limit.
 - Changing claim decisions, payments or the Polaris mirror import.
 - Fixing the documents themselves (future-dated amendments, missing cancellation
   documents). We report them in ticket 8; the document store team owns them.
-- A vector database. About 2,000 passages fit in a cached local file; see
+- A vector database. About 4,600 passages fit in a cached local file; see
   [Vector store decision](#vector-store-decision).
 
 ## Open questions for Dana

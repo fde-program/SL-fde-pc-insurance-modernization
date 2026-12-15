@@ -471,8 +471,10 @@ def test_the_checks_catch_a_search_that_filters_after_ranking(app, crowded_app):
     "hit",
     [
         {"title": "A note", "excerpt": "No record named."},
-        {"passage_id": "JVM-DOC-HO-34968-2026#deductibles"},
-        {"passage_id": "JVM-DOC-HO-20481-2026-A1#deductibles"},  # right policy, wrong version
+        {"passage_id": "JVM-DOC-HO-34968-2026#deductibles-all-perils"},
+        {
+            "passage_id": "JVM-DOC-HO-20481-2026-A1#deductibles-all-perils"
+        },  # right policy, wrong version
         RetrievalHit("JVM-EV-260041", "Repair estimate", "Statement for JVM-CL-260015", 1.0),
     ],
     ids=["no-record", "other-policy", "other-version", "own-number-other-text"],
@@ -485,5 +487,5 @@ def test_the_checks_refuse_a_bad_hit(crowded_app, hit):
 
 def test_the_checks_accept_a_passage_from_the_claims_own_document(crowded_app):
     claim = crowded_app.state.repositories.get_claim("JVM-CL-260014")
-    passage = {"passage_id": "JVM-DOC-HO-20481-2026#section-i-conditions", "title": "Conditions"}
+    passage = {"passage_id": "JVM-DOC-HO-20481-2026#section-i-exclusions", "title": "Exclusions"}
     assert_own_hits([passage], claim)

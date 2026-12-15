@@ -3,6 +3,7 @@
 Usage:
     uv run python -m scripts.policy_passages
 
+Coverage, deductible and condition sections give one passage per bullet or row.
 Prints document IDs, section headings and counts only, never policy text. Exits 1 if
 any document was refused, naming the file and the reason.
 """

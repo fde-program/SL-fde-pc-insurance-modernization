@@ -45,6 +45,12 @@ POLICY_TYPES = {"HO": "Homeowners", "PA": "Personal auto"}
 HEADING_RE = re.compile(r"^#{2,3}\s+(?P<title>.+?)\s*$")
 HEADER_FIELD_RE = re.compile(r"^-\s+\*\*(?P<label>[^*]+?):\*\*\s*(?P<value>.*?)\s*$")
 TABLE_ROW_RE = re.compile(r"^\s*\|\s*(?P<label>[^|]+?)\s*\|\s*(?P<value>.*?)\s*\|\s*$")
+# Sections that list separate rules: each bullet or table row becomes its own passage, so
+# "a detached garage" isn't blurred by the other coverages beside it.
+SPLIT_SECTION_RE = re.compile(r"\b(?:coverages?|deductibles?|conditions)\b", re.IGNORECASE)
+BULLET_RE = re.compile(r"^[-*]\s+(?P<text>.+)$")
+BULLET_NAME_RE = re.compile(r"^(?:\*\*(?P<bold>[^*]+?):?\*\*|(?P<plain>[^:]{1,60}):)")
+TABLE_RULE_RE = re.compile(r"^\s*\|[\s|:-]+\|\s*$")
 NAME_LABEL_RE = re.compile(r"\bnamed insured\b", re.IGNORECASE)
 ADDRESS_LABEL_RE = re.compile(r"\b(?:residence premises|address)\b", re.IGNORECASE)
 
@@ -67,13 +73,22 @@ class PolicyDocumentError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Passage:
-    """One section of one document, already redacted. ``text`` starts with the label line."""
+    """One section, or one bullet or row of it, already redacted.
+
+    ``text`` starts with the label line. ``item`` names the bullet or row, and is empty
+    when the passage is the whole section.
+    """
 
     passage_id: str
     document_id: str
     policy_number: str
     section: str
     text: str
+    item: str = ""
+
+    @property
+    def title(self) -> str:
+        return f"{self.section}: {self.item}" if self.item else self.section
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,20 +225,22 @@ def _parse(text: str, file_name: str) -> PolicyDocument:
     used: dict[str, int] = {}
     for title, section_text in _sections(kept):
         section = _mask(title, names, addresses)
-        slug = re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
-        used[slug] = used.get(slug, 0) + 1
-        if used[slug] > 1:
-            slug = f"{slug}-{used[slug]}"
         label = f"{document_id} | {policy_type} | {section}"
-        passages.append(
-            Passage(
-                passage_id=f"{document_id}#{slug}",
-                document_id=document_id,
-                policy_number=policy_number,
-                section=section,
-                text=f"{label}\n{_mask(section_text, names, addresses)}",
+        for item, text in _items(section, _mask(section_text, names, addresses)):
+            slug = re.sub(r"[^a-z0-9]+", "-", f"{section} {item}".lower()).strip("-")
+            used[slug] = used.get(slug, 0) + 1
+            if used[slug] > 1:
+                slug = f"{slug}-{used[slug]}"
+            passages.append(
+                Passage(
+                    passage_id=f"{document_id}#{slug}",
+                    document_id=document_id,
+                    policy_number=policy_number,
+                    section=section,
+                    text=f"{label}\n{text}",
+                    item=item,
+                )
             )
-        )
     return PolicyDocument(
         document_id=document_id,
         policy_number=policy_number,
@@ -305,3 +322,31 @@ def _sections(body: list[str]) -> list[tuple[str, str]]:
     if has_text:
         sections.append((title, "\n".join(block).strip()))
     return sections
+
+
+def _items(section: str, text: str) -> list[tuple[str, str]]:
+    """One (name, text) per bullet or table row of a section that lists separate rules.
+
+    Whatever comes before the first one (headings, an introduction, the table's header) is
+    repeated on each, and a line after one stays with it, so no text is lost.
+    """
+    if not SPLIT_SECTION_RE.search(section):
+        return [("", text)]
+    lead: list[str] = []
+    items: list[tuple[str, list[str]]] = []
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        row = TABLE_ROW_RE.match(line)
+        header = index + 1 < len(lines) and TABLE_RULE_RE.match(lines[index + 1])
+        if bullet := BULLET_RE.match(line):
+            name = BULLET_NAME_RE.match(bullet["text"])
+            items.append(((name["bold"] or name["plain"]).strip() if name else "", [line]))
+        elif row and not header and not TABLE_RULE_RE.match(line):
+            items.append((row["label"], [line]))
+        elif items:
+            items[-1][1].append(line)
+        else:
+            lead.append(line)
+    if not items:
+        return [("", text)]
+    return [(name, "\n".join([*lead, *body]).strip()) for name, body in items]

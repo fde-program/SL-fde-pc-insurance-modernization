@@ -118,7 +118,8 @@ def test_passages_split_at_headings_and_start_with_the_label(loaded, by_id):
             # No passage is only headings.
             assert any(line.strip() and not line.startswith("#") for line in lines[1:])
 
-    sections = [p.section for p in by_id["JVM-DOC-HO-17254-2024"].passages]
+    passages = by_id["JVM-DOC-HO-17254-2024"].passages
+    sections = list(dict.fromkeys(p.section for p in passages))
     assert sections == [
         "Declarations",
         "Coverages and limits",
@@ -150,7 +151,7 @@ def test_heading_only_section_joins_the_next_one(tmp_path):
 def test_passage_ids_are_unique_and_stable(loaded, by_id, tmp_path):
     ids = [p.passage_id for d in loaded.documents for p in d.passages]
     assert len(ids) == len(set(ids))
-    assert "JVM-DOC-HO-20481-2026#section-i-conditions" in ids
+    assert "JVM-DOC-HO-20481-2026#section-i-conditions-loss-settlement" in ids
 
     repeated = SAMPLE + "\n### Section I: Conditions\n\nA second part.\n"
     passages = load_policy_document(write(tmp_path, repeated)).passages
@@ -293,7 +294,80 @@ def test_loading_the_real_documents_logs_one_line_of_counts(caplog):
 def test_command_prints_counts_per_document_and_section(capsys):
     policy_passages.main()
     out = capsys.readouterr().out
-    assert re.search(r"^ +11  JVM-DOC-HO-17254-2024$", out, re.MULTILINE)
-    assert re.search(r"^ +164  Section I: Conditions$", out, re.MULTILINE)
+    assert re.search(r"^ +23  JVM-DOC-HO-17254-2024$", out, re.MULTILINE)
+    assert re.search(r"^ +164  Section I: Exclusions$", out, re.MULTILINE)
     assert "Total: 215 documents, " in out
     assert "$" not in out
+
+
+def test_coverages_deductibles_and_conditions_split_per_bullet_or_row(by_id):
+    passages = by_id["JVM-DOC-HO-20481-2026"].passages
+    items = {}
+    for passage in passages:
+        items.setdefault(passage.section, []).append(passage.item)
+    assert items["Section I: Property coverages"] == [
+        "Coverage A, Dwelling",
+        "Coverage B, Other structures",
+        "Coverage C, Personal property",
+        "Coverage D, Loss of use",
+    ]
+    assert items["Section I: Conditions"] == [
+        "Duties after loss",
+        "Deductible",
+        "Loss settlement",
+        "Suit against us",
+    ]
+    assert items["Section II: Liability coverages"] == ["Coverage E", "Coverage F"]
+    assert items["Deductibles"] == ["All perils"]
+    assert len(items["Coverages and limits"]) == 6
+    assert items["Section I: Exclusions"] == [""]  # Not split.
+
+    (garage,) = [p for p in passages if p.item == "Coverage B, Other structures"]
+    assert garage.passage_id.endswith("#section-i-property-coverages-coverage-b-other-structures")
+    assert garage.text.splitlines()[0] == (
+        "JVM-DOC-HO-20481-2026 | Homeowners | Section I: Property coverages"
+    )
+    assert "a detached garage or shed" in garage.text
+    assert "Coverage A" not in garage.text
+    assert garage.title == "Section I: Property coverages: Coverage B, Other structures"
+
+
+def test_each_row_keeps_the_table_header(by_id):
+    passages = by_id["JVM-DOC-HO-20481-2026"].passages
+    (row,) = [p for p in passages if p.item == "B. Other structures"]
+    assert "| Coverage | Limit |\n| --- | --- |\n| B. Other structures |" in row.text
+    assert "A. Dwelling" not in row.text
+
+
+def test_splitting_loses_no_line(tmp_path, loaded):
+    text = SAMPLE.replace(
+        "Tell us within 60 days.",
+        "These apply to every loss.\n\n- **Notice:** tell us.\n  In writing.\n- Keep records\n\n"
+        "A closing line.",
+    )
+    conditions = load_policy_document(write(tmp_path, text)).passages[-2:]
+    assert [p.item for p in conditions] == ["Notice", ""]
+    assert [p.passage_id.split("#")[1] for p in conditions] == [
+        "section-i-conditions-notice",
+        "section-i-conditions",
+    ]
+    assert all("These apply to every loss." in p.text for p in conditions)
+    assert "In writing." in conditions[0].text
+    assert "A closing line." in conditions[1].text
+
+    for document in loaded.documents:
+        (path,) = POLICY_DOCUMENTS_DIR.rglob(f"{document.document_id}.md")
+        held = {line for passage in document.passages for line in passage.text.splitlines()}
+        body = path.read_text(encoding="utf-8").split("## Declarations", 1)[1].splitlines()
+        lost = [
+            line
+            for line in body
+            if line.strip()
+            and line not in held
+            and not line.startswith(("| Named insured", "| Residence", "| Garaging"))
+        ]
+        # Only lines where a part of the name was masked may differ.
+        assert all(
+            any(part in line for part in personal_details()[document.document_id][0].split())
+            for line in lost
+        )

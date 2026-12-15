@@ -229,7 +229,7 @@ def _candidates(claim: dict[str, Any]) -> list[_Candidate]:
             _Candidate(
                 _passage_hit(passage, wording),
                 embed_text=text,
-                word_text=f"{passage.section} {wording}",
+                word_text=f"{passage.title} {wording}",
             )
         )
     return candidates
@@ -238,7 +238,7 @@ def _candidates(claim: dict[str, Any]) -> list[_Candidate]:
 def _passage_hit(passage: Passage, wording: str) -> RetrievalHit:
     return RetrievalHit(
         evidence_number="",
-        title=passage.section,
+        title=passage.title,
         excerpt=wording,
         score=0.0,
         passage_id=passage.passage_id,

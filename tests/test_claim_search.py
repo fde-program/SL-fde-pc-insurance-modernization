@@ -77,7 +77,7 @@ def test_meaning_finds_wording_the_question_does_not_use(app):
     outcome = search_with(app, CountingEmbedder()).find(CLAIM, "How much do I pay myself?")
     assert (outcome.mode, outcome.reason) == ("meaning", "none")
     wording = [hit for hit in outcome.hits if hit.passage_id]
-    assert wording[0].title in {"Deductibles", "Section I: Conditions"}
+    assert wording[0].title in {"Deductibles: All perils", "Section I: Conditions: Deductible"}
     assert "pay myself" not in wording[0].excerpt
 
 
@@ -91,14 +91,14 @@ def test_candidates_are_the_notes_and_the_chosen_documents_passages(app):
 def test_a_second_start_makes_no_new_passage_calls(app):
     first = CountingEmbedder()
     before = search_with(app, first).find(CLAIM, "storm")
-    assert len(first.texts) == 1 + 13  # the question, two notes and eleven passages
+    assert len(first.texts) == 1 + 25  # the question, two notes and 23 passages
 
     second = CountingEmbedder()
     after = search_with(app, second).find(CLAIM, "storm")
     assert second.texts == ["storm"]
     assert after.hits == before.hits
     assert after.cost_usd == pytest.approx(0.000001)
-    assert before.cost_usd == pytest.approx(0.000014)
+    assert before.cost_usd == pytest.approx(0.000026)
 
 
 def test_changing_one_passage_embeds_only_that_passage(app, monkeypatch):
@@ -109,7 +109,7 @@ def test_changing_one_passage_embeds_only_that_passage(app, monkeypatch):
         for document in policy_documents():
             passages = tuple(
                 replace(p, text=p.text + "\nOne new sentence.")
-                if p.passage_id == "JVM-DOC-HO-20481-2026#section-i-conditions"
+                if p.passage_id == "JVM-DOC-HO-20481-2026#section-i-conditions-loss-settlement"
                 else p
                 for p in document.passages
             )
@@ -128,11 +128,11 @@ def test_another_model_or_text_version_does_not_reuse_vectors(app, monkeypatch):
     other_model = CountingEmbedder()
     other_model.model_id = "another-fake"
     search_with(app, other_model).find(CLAIM, "storm")
-    assert len(other_model.texts) == 14
+    assert len(other_model.texts) == 26
     monkeypatch.setattr(claim_search, "EMBEDDING_TEXT_VERSION", "record-text-v2")
     other_version = CountingEmbedder()
     search_with(app, other_version).find(CLAIM, "storm")
-    assert len(other_version.texts) == 14
+    assert len(other_version.texts) == 26
 
 
 def test_what_was_embedded_before_a_failure_is_kept(app):
@@ -140,7 +140,7 @@ def test_what_was_embedded_before_a_failure_is_kept(app):
     assert search_with(app, failing).find(CLAIM, "storm").reason == "timeout"
     embedder = CountingEmbedder()
     assert search_with(app, embedder).find(CLAIM, "storm").mode == "meaning"
-    assert 1 < len(embedder.texts) < 14
+    assert 1 < len(embedder.texts) < 26
 
 
 def test_the_cache_sits_beside_the_database_and_holds_no_text(app):
@@ -178,6 +178,34 @@ def test_word_fragments_never_match(question, text):
     assert word_score({question}, f"{text} {question}") == 1.0
 
 
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [
+        ("deductible", "Deductibles"),
+        ("deductibles", "the deductible"),
+        ("policies", "this policy"),
+        ("losses", "a loss"),
+        ("branches", "a branch"),
+        ("roof", "Roofs"),
+    ],
+)
+def test_a_simple_plural_is_the_same_word(question, text):
+    assert word_score(search_terms(question), text) == 1.0
+
+
+@pytest.mark.parametrize(
+    ("question", "text"),
+    [("roofs", "roofing"), ("news", "renewals"), ("lass", "glass"), ("glas", "glass")],
+)
+def test_plurals_still_never_match_fragments(question, text):
+    assert word_score(search_terms(question), text) == 0.0
+
+
+def test_the_word_fallback_finds_the_deductibles_section(app):
+    hits = search_with(app).find(CLAIM, "deductible").hits
+    assert "JVM-DOC-HO-20481-2026#deductibles-all-perils" in {hit.passage_id for hit in hits}
+
+
 def test_common_words_are_ignored(app):
     assert search_terms("What is the policy for you and me?") == {"policy"}
     assert search_with(app).find(CLAIM, "the for you").hits == ()
@@ -196,7 +224,10 @@ def test_common_words_are_ignored(app):
 def test_any_failure_falls_back_to_whole_words(app, embedder, reason):
     outcome = search_with(app, embedder).find(CLAIM, "detached garage")
     assert (outcome.mode, outcome.reason) == ("words", reason)
-    assert outcome.hits[0].passage_id == "JVM-DOC-HO-20481-2026#section-i-property-coverages"
+    assert (
+        outcome.hits[0].passage_id
+        == "JVM-DOC-HO-20481-2026#section-i-property-coverages-coverage-b-other-structures"
+    )
 
 
 def test_a_damaged_cache_falls_back_instead_of_failing(app):
@@ -218,7 +249,7 @@ def test_no_document_figure_is_searchable_on_an_unmigrated_claim(app, with_model
         for hit in search.find(UNMIGRATED, question, limit=1000).hits:
             assert "$" not in hit.excerpt
             assert not re.search(r"\d,\d{3}", hit.excerpt)
-            assert hit.title not in {"Coverages and limits", "Deductibles"}
+            assert not hit.title.startswith(("Coverages and limits", "Deductibles"))
     sent = "\n".join(embedder.texts)
     assert "$" not in sent
     assert not re.search(r"\d,\d{3}", sent)
@@ -230,7 +261,7 @@ def test_the_rule_follows_the_claims_snapshot_not_the_policy(app):
         .find(SAME_POLICY_MIGRATED, "dwelling limit deductibles perils", limit=1000)
         .hits
     )
-    assert {"Coverages and limits", "Deductibles"} <= {hit.title for hit in hits}
+    assert {"Coverages and limits", "Deductibles"} <= {hit.title.split(":")[0] for hit in hits}
 
 
 # Logs.
@@ -244,7 +275,7 @@ def test_the_log_line_holds_only_claim_mode_cost_and_reason(app, caplog, with_mo
     search = search_with(app, CountingEmbedder() if with_model else None)
     search.find(CLAIM, "quokka-lantern garage")
     expected = (
-        "mode=meaning cost_usd=0.00001400 reason=none"
+        "mode=meaning cost_usd=0.00002600 reason=none"
         if with_model
         else "mode=words cost_usd=0.00000000 reason=no_key"
     )
@@ -282,7 +313,9 @@ def test_page_without_a_key_shows_the_word_match_banner(client):
     assert SEARCH_FALLBACK_BANNER == (
         "Meaning-based search unavailable. Showing word matches (not AI)."
     )
-    assert "JVM-DOC-HO-20481-2026#section-i-property-coverages" in section
+    assert (
+        "JVM-DOC-HO-20481-2026#section-i-property-coverages-coverage-b-other-structures" in section
+    )
 
 
 def test_page_with_meaning_search_has_no_word_match_banner(client, app):
@@ -313,7 +346,10 @@ def test_endpoint_reports_the_mode_and_passage(client):
     choose_role(client, "eli.brooks")
     body = client.get(f"/api/claims/{CLAIM}/retrieval", params={"q": "detached garage"}).json()
     assert (body["mode"], body["reason"]) == ("words", "no_key")
-    assert body["hits"][0]["passage_id"] == "JVM-DOC-HO-20481-2026#section-i-property-coverages"
+    assert (
+        body["hits"][0]["passage_id"]
+        == "JVM-DOC-HO-20481-2026#section-i-property-coverages-coverage-b-other-structures"
+    )
 
 
 # The Titan call, with the HTTP answer faked.

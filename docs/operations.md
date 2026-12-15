@@ -115,6 +115,11 @@ on a claim embeds its notes and policy passages, so it costs more and takes long
 After that only the question, and any new or changed record, is embedded. The
 vectors are in `.local/embeddings.db`, which can be deleted at any time.
 
+The FDE gateway limits how fast calls can be sent. A claim's first search sends
+about 25 at once and can go over that limit: it then shows word matches with
+`reason=http_error`. What was embedded is kept, so asking again after a minute
+picks up where it stopped.
+
 `reason` says why the fallback ran, as a short code and never the answer text:
 
 | Reason | Meaning |
