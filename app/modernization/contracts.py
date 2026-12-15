@@ -66,6 +66,11 @@ class RetrievalHit:
 
 
 class EvidenceRetriever(Protocol):
+    """Searches one claim's own records. Filter to the claim first, then rank.
+
+    Every implementation must be listed in, and pass, tests/test_no_cross_policy.py.
+    """
+
     def search(self, claim_number: str, query: str, *, limit: int = 5) -> list[RetrievalHit]: ...
 
 

@@ -34,6 +34,8 @@ evidence notes and the passages of its chosen document.
 
 **Done when**
 
+- The search is added to `SEARCH_MODES` in `tests/test_no_cross_policy.py` (once
+  with a fake embedder, once for the local fallback) and passes every test there.
 - The three caller-worded questions from the honest read return the
   passage we expect in the top 3 with the FDE gateway key in `.env`: Coverage B and the falling-branch
   wording; the deductible; roof year and loss settlement.
