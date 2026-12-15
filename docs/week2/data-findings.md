@@ -63,6 +63,25 @@ the documents and Polaris disagree.
 4. **Can an adjuster review 20 to 30 test questions** written the way callers
    speak, with the part of the policy each should be answered from?
 
+The next seven decide where policy search would run in production. None of them
+holds up this week's work. The options are compared in the
+[spec](spec.md#vector-store-decision).
+
+5. **How much growth do you expect?** We are planning for about 250,000
+   customers. Is that right, by when, and how many policies and past years
+   should be searchable?
+6. **How many searches a day, and how many at the busiest time**, such as the
+   hours after a major storm?
+7. **May policy text go to a third party** outside your AWS account, once names
+   and addresses are removed? Who has to approve that?
+8. **Do you already run Postgres or Aurora**, and could this use it? Which
+   version, and which team looks after it?
+9. **What is the budget**, both to set this up and to run it each month?
+10. **How fresh must the index be?** When a policy is issued or amended, must it
+    be searchable within minutes, by the next day, or later?
+11. **How often might the AI model that powers search change?** Each change means
+    processing every document again. Does a new model need your approval?
+
 ## Your answers
 
 None recorded yet. We'll add each answer here with its date. Answers to

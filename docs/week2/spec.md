@@ -51,7 +51,7 @@ better (see the [honest read](honest-read.md)):
    ([Ticket 6](../tickets/week2-06-no-cross-policy.md))
 7. **20 to 30 caller-worded test cases** with a pass or miss line for each.
    ([Ticket 7](../tickets/week2-07-caller-cases.md))
-8. **A short data findings note for Dana** with her four open questions.
+8. **A short data findings note for Dana** with her open questions.
    ([Ticket 8](../tickets/week2-08-data-findings-note.md))
 
 Search stays inside one claim's own records: its evidence notes, its coverage
@@ -78,6 +78,75 @@ These carry over from Week 1 and CLAUDE.md and apply to policy text too:
   its chosen policy document.
 - **No key, no problem.** Without `AWS_BEARER_TOKEN_BEDROCK` the labelled local
   fallback runs, and tests never need a key.
+
+## Vector store decision
+
+### This week: a local cache file
+
+Passage embeddings live in one cache file under `.local/`, as
+[ticket 3](../tickets/week2-03-meaning-search.md) describes. Reasons:
+
+- **The sample is small.** About 2,000 passages can be compared one by one,
+  with no search index.
+- **We filter to one policy first.** Search sees only the claim's evidence
+  notes and its one chosen document, so each question compares a handful of
+  passages. That filter also keeps other customers' wording out.
+- **No new service.** Nothing to deploy, secure, back up or pay for. The file
+  is ignored by Git and can be rebuilt from the documents.
+- **Tests need no key.** They use a fake embedder or the labelled word-match
+  fallback, with no network and no database.
+
+The file is not a production design: it serves one machine, with no shared
+access, backup or access control.
+
+### For production: three options, not yet chosen
+
+**Scale assumed:** about 250,000 customers, a planning figure to confirm with
+the client; Polaris holds about 120,000 policies today. The sample averages
+about 11 passages per policy, so one policy per customer would be roughly
+2.75 million passages. More policies per customer or more years of history
+raise that.
+
+| | pgvector (Postgres or Aurora) | Self-hosted Chroma | Pinecone serverless |
+| --- | --- | --- | --- |
+| **New services to run** | None if the client already runs Postgres or Aurora; otherwise a new database. | One: a Chroma server that we patch, secure, monitor and back up. | No servers. A new vendor, account, API key and contract. |
+| **Cost** | Extra storage, memory and compute on the database, or a whole new one. | An always-on server sized for memory, disk, backups and our time to run it. | Billed on reads, writes, storage and egress, with a monthly minimum on paid plans. Read cost grows with namespace size, so one namespace per policy keeps reads small. |
+| **Latency** | No extra network hop if the app already uses that database. One policy's passages can be searched exactly through an ordinary index on policy number. | The index sits in memory, so searches are fast; one hop to the server. | A network call to a managed service for every search. |
+| **Scale to ~250,000 customers** | Should fit, because each search is filtered to one policy. Searching across policies would need a vector index and tuning. | Within the docs' single-server guide (under 10 million records, a handful of collections), but the whole index must fit in memory, and one server is one point of failure. | Built for it. One namespace per policy would need a plan allowing that many: the published limits are 100,000 per index on Standard and 1,000,000 on Enterprise. |
+| **Newer index and search features** | HNSW and IVFFlat indexes, half-precision and binary vectors, sparse vectors, and hybrid search with Postgres full-text search. Aurora offers only the versions AWS has released, so new features can arrive later. | HNSW, metadata filters and text search. The newer Search API is Chroma Cloud only today, with single-server support planned. | Dense, sparse and full-text search, hybrid search and hosted reranking, added by the vendor without work from us. |
+| **Re-indexing when the model changes** | Old and new vectors can sit side by side, marked by model, then switch. The extra load lands on the database. | Build a second collection, then switch. Needs memory for both during the change. | Build a second index, then switch. Pay for the writes, and for storing both until the old one is deleted. |
+| **Does data leave the client's AWS account?** | No, if the database is in that account. | No, if the server is in that account. | Yes on the standard service: passages or vectors and their labels go to Pinecone. A private connection changes the route, not where data is stored. Its "bring your own cloud" option keeps data in the client's account, but is priced and run differently. |
+
+Latency entries are expected behavior, not measurements. We would time each
+shortlisted option on the client's own data.
+
+**The same for all three:**
+
+- Changing the embedding model means embedding every passage again, because
+  vectors from different models can't be compared. That bill comes from the
+  embedding model, not the store.
+- Name, address and `AS400-*` references are removed before anything is
+  embedded or stored.
+- The policy and loss-date filter comes first, and the ticket 6 test that
+  search cannot cross policies must pass against the real store.
+
+**We are not picking one here.** The choice depends on the client's answers to
+questions 5 to 11 in the
+[data findings note](data-findings.md#what-we-need-from-you). The two that
+matter most are whether policy text may go to a third party and whether the
+client already runs Postgres or Aurora. Once answered, the decision gets an ADR.
+
+No prices appear here because we haven't checked any on the live pricing pages.
+Product facts were checked on 2026-12-15 in the vendors' documentation:
+[pgvector](https://github.com/pgvector/pgvector),
+[Aurora PostgreSQL](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/AuroraPostgreSQL.VectorDB.html),
+Chroma [deployment](https://docs.trychroma.com/docs/overview/architecture),
+[sizing](https://docs.trychroma.com/guides/deploy/performance) and
+[Search API](https://docs.trychroma.com/cloud/search-api/overview), and Pinecone
+[billing](https://docs.pinecone.io/guides/cost/understand-cost),
+[limits](https://docs.pinecone.io/reference/api/database-limits/object-limits) and
+[bring your own cloud](https://docs.pinecone.io/guides/production/bring-your-own-cloud).
+Check them again before deciding.
 
 ## Order
 
@@ -108,7 +177,8 @@ quotes the wrong limit.
 - Changing claim decisions, payments or the Polaris mirror import.
 - Fixing the documents themselves (future-dated amendments, missing cancellation
   documents). We report them in ticket 8; the document store team owns them.
-- A vector database. About 2,000 passages fit in a cached local file.
+- A vector database. About 2,000 passages fit in a cached local file; see
+  [Vector store decision](#vector-store-decision).
 
 ## Open questions for Dana
 
@@ -123,3 +193,6 @@ These come from the [honest read](honest-read.md) and go to Dana in ticket 8:
    cancelled in Polaris extract 43 but has no cancellation document.
 4. **Can an adjuster review the caller-worded cases** in ticket 7, with the
    expected document, section and version for each?
+
+Seven more, on where policy search would run in production, are questions 5 to
+11 in the [data findings note](data-findings.md#what-we-need-from-you).
