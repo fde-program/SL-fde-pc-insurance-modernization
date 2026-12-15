@@ -69,7 +69,7 @@ def test_importing_the_app_never_loads_the_file():
         "import app.env_file\n"
         "def refuse(*args):\n    raise SystemExit('the .env file was loaded on import')\n"
         "app.env_file.load_env_file = refuse\n"
-        "import app.main, run\n"
+        "import app.main, run, scripts.embed_claims\n"
     )
     subprocess.run(  # noqa: S603 - fixed interpreter and script
         [sys.executable, "-c", script], cwd=PROJECT_ROOT, timeout=60, check=True

@@ -20,7 +20,7 @@ import math
 import re
 import sqlite3
 from array import array
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.legacy.coverage import coverage_view
-from app.modernization.bedrock import Embedding
+from app.modernization.bedrock import BedrockUnavailable, Embedding
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_summary import (
     evidence_input,
@@ -53,6 +53,7 @@ SEARCH_FALLBACK_BANNER = "Meaning-based search unavailable. Showing word matches
 # Part of the cache key: change it when the text given to the model is built differently.
 EMBEDDING_TEXT_VERSION = "record-text-v1"
 EMBEDDING_WORKERS = 8
+RATE_LIMIT_RETRIES = 3
 EVIDENCE_EXCERPT_CHARS = 180
 
 COVERAGE_SECTION_RE = re.compile(r"\b(?:limits?|deductibles?)\b", re.IGNORECASE)
@@ -74,6 +75,13 @@ class _Candidate:
     hit: RetrievalHit
     embed_text: str
     word_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Prepared:
+    embedded: int
+    already_cached: int
+    cost_usd: float
 
 
 class EmbeddingCache:
@@ -158,7 +166,7 @@ class ClaimSearch(EvidenceRetriever):
         texts = {
             _fingerprint(candidate.embed_text): candidate.embed_text for candidate in candidates
         }
-        model = f"{embedder.model_id}/{embedder.dimensions}"
+        model = _cache_model(embedder)
         vectors: dict[str, Any] = self.cache.get(texts, model)
         missing = [fingerprint for fingerprint in texts if fingerprint not in vectors]
         if missing:
@@ -171,6 +179,30 @@ class ClaimSearch(EvidenceRetriever):
             for candidate in candidates
         ]
         return sorted(scored, key=_rank)
+
+    def prepare(
+        self, claim_number: str, *, wait: Callable[[float], None], pause_seconds: float
+    ) -> Prepared:
+        """Embed this claim's records that aren't cached, one at a time, before anyone asks.
+
+        Each is saved as soon as it is done, so a stopped run carries on where it left off.
+        When the gateway says the calls come too fast, wait as long as it asks and retry.
+        """
+        claim = self.repositories.get_claim(claim_number)
+        if claim is None or self.embedder is None:
+            raise ValueError("Preparing a claim needs a known claim and an embedding model.")
+        texts = {_fingerprint(item.embed_text): item.embed_text for item in _candidates(claim)}
+        model = _cache_model(self.embedder)
+        cached = self.cache.get(texts, model)
+        cost = 0.0
+        for fingerprint, text in texts.items():
+            if fingerprint in cached:
+                continue
+            result = _embed_patiently(self.embedder, text, wait)
+            self.cache.put({fingerprint: result.vector}, model)
+            cost += result.cost_usd
+            wait(pause_seconds)
+        return Prepared(len(texts) - len(cached), len(cached), cost)
 
     def _embed_new(
         self, texts: dict[str, str], embedder: Embedder, model: str, costs: list[float]
@@ -199,6 +231,21 @@ class ClaimSearch(EvidenceRetriever):
         if failure is not None:
             raise failure
         return done
+
+
+def _cache_model(embedder: Embedder) -> str:
+    return f"{embedder.model_id}/{embedder.dimensions}"
+
+
+def _embed_patiently(embedder: Embedder, text: str, wait: Callable[[float], None]) -> Embedding:
+    for _ in range(RATE_LIMIT_RETRIES):
+        try:
+            return embedder.embed(text)
+        except BedrockUnavailable as exc:
+            if exc.retry_after_seconds is None:
+                raise
+            wait(exc.retry_after_seconds)
+    return embedder.embed(text)
 
 
 def _candidates(claim: dict[str, Any]) -> list[_Candidate]:

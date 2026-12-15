@@ -33,6 +33,7 @@ BASE_URL_ENV = "FDE_GATEWAY_BASE_URL"
 USER_AGENT = "claims-app-model-client/1.0"
 DEFAULT_MODEL_ID = "us.amazon.nova-lite-v1:0"
 DEFAULT_TIMEOUT_SECONDS = 8.0
+MAX_RETRY_AFTER_SECONDS = 300
 # Nova Lite on-demand price in USD per 1,000 tokens. Confirm against the live
 # Amazon Bedrock pricing page for the region before relying on reported costs.
 INPUT_USD_PER_1K = 0.00006
@@ -60,9 +61,13 @@ class BedrockUnavailable(RuntimeError):
     truncated, stopped, empty or error.
     """
 
-    def __init__(self, message: str, *, reason: str = "error") -> None:
+    def __init__(
+        self, message: str, *, reason: str = "error", retry_after_seconds: int | None = None
+    ) -> None:
         super().__init__(message)
         self.reason = reason
+        # Set only when the gateway said the calls came too fast.
+        self.retry_after_seconds = retry_after_seconds
 
 
 def bedrock_key_present() -> bool:
@@ -118,6 +123,12 @@ def _base_url() -> str:
     return base_url
 
 
+def _retry_after(error: urllib.error.HTTPError) -> int:
+    """How long to wait after a 429; a minute if the gateway gives no usable number."""
+    value = (error.headers.get("Retry-After") or "").strip()
+    return min(max(int(value), 1), MAX_RETRY_AFTER_SECONDS) if value.isdecimal() else 60
+
+
 def _model_url(model_id: str, action: str) -> str:
     return f"{_base_url()}/bedrock/model/{quote(model_id, safe='')}/{action}"
 
@@ -143,7 +154,9 @@ def _post(model_id: str, action: str, body: bytes, opener: Opener, timeout_secon
             return response.read()
     except urllib.error.HTTPError as exc:
         raise BedrockUnavailable(
-            f"Bedrock returned HTTP {exc.code}.", reason="http_error"
+            f"Bedrock returned HTTP {exc.code}.",
+            reason="http_error",
+            retry_after_seconds=_retry_after(exc) if exc.code == 429 else None,
         ) from None
     except (TimeoutError, urllib.error.URLError, OSError) as exc:
         # urllib wraps a connect timeout in URLError; anything else is a network failure.

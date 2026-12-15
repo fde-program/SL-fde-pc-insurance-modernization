@@ -1,7 +1,8 @@
 """Load the git-ignored ``.env`` file into the environment, standard library only.
 
-Only ``run.py`` calls this, when the app is started. Importing the app never does, so
-tests never load ``.env``. Values are never returned, printed, logged or put in an error.
+Only ``run.py`` and ``scripts/embed_claims.py`` call this, when they are run. Importing
+them or the app never does, so tests never load ``.env``. Values are
+never returned, printed, logged or put in an error.
 """
 
 from __future__ import annotations

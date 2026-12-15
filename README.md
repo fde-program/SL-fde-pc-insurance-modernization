@@ -77,6 +77,8 @@ Each pressure, its trigger/masking/symptom breakdown, and where its evidence lan
 
 Declarations pages and policy wording, as plain-text Markdown, are in [fixtures/policy_documents](fixtures/policy_documents/README.md). `app/modernization/policy_documents.py` splits them into passages with names and addresses removed; the claim page shows which document applies on the loss date, and "Ask about this claim" searches that document's passages with the claim's evidence notes. `uv run python -m scripts.policy_passages` prints the passage counts.
 
+Before a demo with the FDE gateway key, run `uv run python -m scripts.embed_claims` so the first question on each claim doesn't hit the gateway's rate limit. See [docs/operations.md](docs/operations.md#before-a-demo).
+
 ## Inspect state
 
 The local SQLite file is `.local/loss-desk.db` and is ignored by Git.

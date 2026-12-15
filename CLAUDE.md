@@ -4,6 +4,7 @@
 - Install: `uv sync --locked --group dev --python 3.13`
 - Run: `uv run python run.py`
 - Reset the local database: `uv run python -m scripts.reset_db`
+- Embed claim records before a demo: `uv run python -m scripts.embed_claims`
 - Lint: `uv run ruff check .`
 - Format check: `uv run ruff format --check .`
 - Test: `uv run pytest`
@@ -26,7 +27,7 @@
 - Never quote a dwelling limit for JVM-CL-250902; say plainly the records don't hold it.
 - Every summary line cites its evidence number; coverage lines cite the coverage snapshot, and 'missing' lines with no evidence cite the evidence register.
 - With no FDE gateway key, the labeled local fallback runs. Tests never need a key and never load `.env`.
-- Bedrock calls go through the FDE gateway. Its key (`FDE_GATEWAY_KEY`) lives only in the git-ignored `.env`, which only `run.py` loads. Never open or print `.env`, and never put the key in a commit, a log or a chat.
+- Bedrock calls go through the FDE gateway. Its key (`FDE_GATEWAY_KEY`) lives only in the git-ignored `.env`, which only `run.py` and `scripts/embed_claims.py` load. Never open or print `.env`, and never put the key in a commit, a log or a chat.
 
 # Compact instructions
 Keep the current task, files changed, and failing tests with their errors. Drop dead ends.

@@ -118,7 +118,23 @@ vectors are in `.local/embeddings.db`, which can be deleted at any time.
 The FDE gateway limits how fast calls can be sent. A claim's first search sends
 about 25 at once and can go over that limit: it then shows word matches with
 `reason=http_error`. What was embedded is kept, so asking again after a minute
-picks up where it stopped.
+picks up where it stopped. To avoid that, embed the records ahead of time.
+
+### Before a demo
+
+```bash
+uv run python -m scripts.embed_claims
+```
+
+This embeds the evidence notes and policy passages of every claim in the local
+database, one call every 4 seconds, and waits when the gateway asks it to. It
+needs the FDE gateway key in `.env`. Allow about 10 minutes the first time;
+records already in `.local/embeddings.db` are skipped, so a rerun takes seconds.
+You can stop it and run it again: it carries on where it left off. It prints
+claim numbers, counts and cost only.
+
+Run it again after adding claims or evidence, changing policy documents, or
+deleting the cache file. Resetting the database doesn't clear the cache.
 
 `reason` says why the fallback ran, as a short code and never the answer text:
 
