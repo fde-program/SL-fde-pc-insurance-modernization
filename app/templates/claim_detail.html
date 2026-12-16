@@ -76,10 +76,10 @@
     <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="{{ source.href }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
     {% else %}
     <p class="summary-banner" role="status">{{ answer_banner }}</p>
+    {% endif %}
     {% if claim_answer is not none and claim_answer.coverage_gaps %}
     <h3>Not in these records</h3>
     <ul>{% for line in claim_answer.coverage_gaps %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="#{{ source.source_id }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
-    {% endif %}
     {% endif %}
     {% if claim_answer is none or claim_answer.search_mode != 'meaning' %}<p class="summary-banner" role="status">{{ search_banner }}</p>{% endif %}
     {% if claim_answer is not none and claim_answer.matches %}

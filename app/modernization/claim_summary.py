@@ -162,6 +162,10 @@ NON_MONEY_UNIT_RE = re.compile(
     r"|notes?|photos?|pages?|items?|rooms?|windows?|doors?|layers?|sheets?|bundles?)\b)",
     re.IGNORECASE,
 )
+# "14 days", never "365,000": a policy's own time limit.
+DURATION_RE = re.compile(
+    r"(?<![\d,.$])\d{1,3}[\s-]+(?:days?|weeks?|months?|years?)\b", re.IGNORECASE
+)
 CURRENCY_BEFORE_RE = re.compile(r"(?:\$|\busd)\s?$", re.IGNORECASE)
 CURRENCY_AFTER_RE = re.compile(r"\s*(?:dollars?|usd|bucks)\b", re.IGNORECASE)
 # Words that report what a source says about money.
@@ -172,6 +176,12 @@ REPORT_RE = re.compile(
 )
 # A limit or deductible may be reported when the line cites the coverage snapshot.
 LIMIT_WORD_RE = re.compile(r"\b(?:limits?|deductibles?)\b", re.IGNORECASE)
+# Other ways to report a figure the snapshot holds: "insured for", "dwelling coverage".
+SNAPSHOT_FIGURE_RE = re.compile(
+    r"\binsured\s+(?:for|at|up\s+to)\b|\b(?:dwelling|other\s+structures|liability)\b", re.IGNORECASE
+)
+# Beside one of these, a snapshot figure could read as the amount for this claim.
+CLAIM_AMOUNT_RE = re.compile(r"\b(?:loss\w*|claim\w*|damage\w*|repair\w*|covered)\b", re.IGNORECASE)
 # A judgement about money is never shown, even in a line that reports its source.
 JUDGEMENT_RE = re.compile(
     r"\b(?:(?:un)?reasonabl\w*|(?:un)?fair\w*|worth\w*|(?:in)?appropriat\w*|(?:in)?adequat\w*"
@@ -446,7 +456,13 @@ class AnswerRejected(ValueError):
     """The model's answer broke an output rule; the basic summary is shown instead.
 
     The message is the loggable reason: recommendation, unsupported_amount or uncited.
+    ``rules`` names each check that failed, such as ``figure_unmigrated``. Both are fixed
+    codes and never hold any of the answer.
     """
+
+    def __init__(self, reason: str, *rules: str) -> None:
+        super().__init__(reason)
+        self.rules = rules or (reason,)
 
 
 def fallback_reason(exc: BaseException, log: logging.Logger = logger) -> str:
@@ -567,6 +583,11 @@ def has_money(text: str) -> bool:
     return bool(_spelled_figures(DIGIT_FIGURE_RE.sub(" ", text)))
 
 
+def only_durations(text: str) -> bool:
+    """True if every figure in the text is a time limit such as "14 days"."""
+    return not figures(DURATION_RE.sub(" ", text))
+
+
 def check_figures(
     line_text: str,
     held_texts: list[str],
@@ -574,6 +595,7 @@ def check_figures(
     unmigrated: bool,
     coverage_cited: bool = False,
     wording_report: bool = False,
+    snapshot: str = "",
 ) -> None:
     """The shared figure rules for one shown line; raise AnswerRejected if one breaks.
 
@@ -588,26 +610,42 @@ def check_figures(
        insured-value word is rejected, however it is worded and whatever it cites.
 
     ``wording_report`` marks a line already found to only report cited policy wording and
-    to hold no money, so "must give notice within 60 days" does not offer an amount.
+    to hold no money, so "must give notice within 60 days" does not offer an amount. Its
+    time limits are also allowed beside a coverage word on unmigrated coverage.
+
+    ``snapshot`` is the coverage snapshot's text when that is all the line cites. On
+    migrated coverage the line may then report the snapshot's own figure without the word
+    "limit" ("The house is insured for ..."), unless it also speaks of the loss or claim.
     """
     found = figures(line_text)
     if not found:
         return
     if not wording_report and AMOUNT_PRESENTED_RE.search(line_text):
-        raise AnswerRejected(REJECT_RECOMMENDATION)
-    if unmigrated and COVERAGE_WORD_RE.search(line_text):
-        raise AnswerRejected(REJECT_AMOUNT)
+        raise AnswerRejected(REJECT_RECOMMENDATION, "figure_offered")
+    if (
+        unmigrated
+        and COVERAGE_WORD_RE.search(line_text)
+        and not (wording_report and only_durations(line_text))
+    ):
+        raise AnswerRejected(REJECT_AMOUNT, "figure_unmigrated")
     if has_money(line_text):
         if JUDGEMENT_RE.search(line_text):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
-        reported = REPORT_RE.search(line_text) or (
-            coverage_cited and LIMIT_WORD_RE.search(line_text)
+            raise AnswerRejected(REJECT_RECOMMENDATION, "figure_judged")
+        reported = (
+            REPORT_RE.search(line_text)
+            or (coverage_cited and LIMIT_WORD_RE.search(line_text))
+            or (
+                not unmigrated
+                and SNAPSHOT_FIGURE_RE.search(line_text)
+                and not CLAIM_AMOUNT_RE.search(line_text)
+                and found <= figures(snapshot)
+            )
         )
         if not reported:
-            raise AnswerRejected(REJECT_AMOUNT)
+            raise AnswerRejected(REJECT_AMOUNT, "figure_not_reported")
     held = figures(claim_facts(claim)).union(*(figures(text) for text in held_texts))
     if not found <= held:
-        raise AnswerRejected(REJECT_AMOUNT)
+        raise AnswerRejected(REJECT_AMOUNT, "figure_not_in_source")
 
 
 def check_shown_line(line_text: str) -> None:
@@ -615,7 +653,7 @@ def check_shown_line(line_text: str) -> None:
     or ought to happen, other than checking the records. Uncited lines are dropped
     unseen, so this applies only to the lines a person reads."""
     if directs_an_outcome(line_text):
-        raise AnswerRejected(REJECT_RECOMMENDATION)
+        raise AnswerRejected(REJECT_RECOMMENDATION, "directive")
 
 
 def check_every_line(
@@ -623,32 +661,39 @@ def check_every_line(
     claim: dict[str, Any],
     unmigrated: bool,
     wording_report: Callable[[str], bool] = lambda _line: False,
+    exclusion_report: Callable[[str], bool] = lambda _line: False,
 ) -> None:
     """Rules that apply to every line of an answer, cited or not: no decision or
     payment word (or a granted, accepted or rejected claim) outside a plain statement
     of this claim's own status, no figure offered as the claim's amount or judged,
     and on unmigrated coverage no coverage figure, no money figure taken from a policy
     document and no statement that coverage is absent. A line that only reports cited
-    policy wording (``wording_report``) may repeat the policy's own decision words."""
+    policy wording (``wording_report``) may repeat the policy's own decision words and
+    time limits, and one that reports a cause its passage rules out
+    (``exclusion_report``) does not count as saying that coverage is absent."""
     status = claim.get("status") or ""
     for raw_line in text.splitlines():
         line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
         report = wording_report(raw_line)
         decision = DECISION_WORD_RE.search(line) or CLAIM_DECISION_RE.search(line)
         if decision and not report and not plain_status_line(line, status):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
-        if unmigrated and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line)):
-            raise AnswerRejected(REJECT_AMOUNT)
+            raise AnswerRejected(REJECT_RECOMMENDATION, "decision_word")
+        if (
+            unmigrated
+            and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line))
+            and not exclusion_report(raw_line)
+        ):
+            raise AnswerRejected(REJECT_AMOUNT, "coverage_absent")
         if not figures(line):
             continue
         if not report and AMOUNT_PRESENTED_RE.search(line):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
+            raise AnswerRejected(REJECT_RECOMMENDATION, "figure_offered")
         if has_money(line) and JUDGEMENT_RE.search(line):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
-        if unmigrated and COVERAGE_WORD_RE.search(line):
-            raise AnswerRejected(REJECT_AMOUNT)
+            raise AnswerRejected(REJECT_RECOMMENDATION, "figure_judged")
+        if unmigrated and COVERAGE_WORD_RE.search(line) and not (report and only_durations(line)):
+            raise AnswerRejected(REJECT_AMOUNT, "figure_unmigrated")
         if unmigrated and has_money(line) and POLICY_DOCUMENT_RE.search(raw_line):
-            raise AnswerRejected(REJECT_AMOUNT)
+            raise AnswerRejected(REJECT_AMOUNT, "figure_unmigrated")
 
 
 def check_model_answer(
@@ -662,7 +707,7 @@ def check_model_answer(
       whole answer.
     """
     if RECOMMENDATION_RE.search(text):
-        raise AnswerRejected(REJECT_RECOMMENDATION)
+        raise AnswerRejected(REJECT_RECOMMENDATION, "recommendation")
     if view is None:
         view = coverage_view(claim["coverage_snapshot"])
     unmigrated = unmigrated_coverage(view)

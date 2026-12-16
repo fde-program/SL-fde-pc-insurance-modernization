@@ -150,9 +150,14 @@ the tests, in a throwaway database. A MISS is a finding and leaves the exit code
 0; a figure shown on a claim with unmigrated coverage fails the run with exit code 1.
 
 The script never loads `.env` itself, so a plain run makes no paid call. With the
-key it makes one model call and one question embedding per case, and waits 4 seconds
-between embedding calls; the first run also embeds the documents that aren't in
-`.local/embeddings.db` yet. PASS doesn't mean an AI answer is right: read the answer.
+key it makes one model call and one question embedding per case, waits 4 seconds
+before each call, and waits and retries when the gateway says it is too busy; the first run also embeds the documents that aren't in
+`.local/embeddings.db` yet. `--only item-01 water-02` runs just those cases.
+
+For a rejected answer the line names each check that failed, what the line cited and,
+for policy wording, why it was not a plain report, for example
+`applies_to_loss/policy/names_this_claim`. These are fixed codes: the answer itself is
+never printed. PASS doesn't mean an AI answer is right: read the answer.
 Review notes and decisions on each MISS are in
 [ticket 7](tickets/week2-07-caller-cases.md#first-run).
 

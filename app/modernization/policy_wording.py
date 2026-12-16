@@ -8,6 +8,9 @@ A coverage verdict is refused unless the line is a report: it opens with the pol
 subject, points at nothing on this claim, draws no conclusion, and every "the garage" or
 "the roof" in it stands in the cited passage. These are pattern rules, not understanding:
 they can't tell whether a report is accurate, so each one links to the passage.
+
+A duty or deadline the model states without naming the policy ("You must give notice within
+60 days") is shown as "The policy says: ...", and is then held to the same rules.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from app.modernization.claim_summary import (
     DATE_RE,
     DECISION_WORD_RE,
     DIRECTIVE_RE,
+    DURATION_RE,
     LINE_MARK_RE,
     RECORD_ID_RE,
     RECORDS_CHECK_RE,
@@ -78,6 +82,26 @@ CONCLUSION_RE = re.compile(
 )
 DEFINITE_RE = re.compile(r"(?:\b(\w+)\s+)?\bthe\s+(\w+)", re.IGNORECASE)
 POLICY_NOUN_RE = re.compile(rf"{_POLICY_THING}|declarations|limits?|deductible", re.IGNORECASE)
+# In a line with no verdict and no decision word, these name nothing on this claim.
+GENERAL_NOUN_RE = re.compile(
+    r"loss|damage|property|insured|policyholder|insurer|company|date", re.IGNORECASE
+)
+DUTY_SUBJECT_RE = re.compile(
+    r"^(?:you|(?:the|an)\s+insured|(?:the\s+)?policyholders?|notice)\s", re.IGNORECASE
+)
+# Other words for the duty to give notice, which a passage states as "give us notice".
+NOTICE_VERB_RE = re.compile(
+    r"(?:be\s+)?(?:notif(?:y|ied)|tell|inform|report(?:ed)?)", re.IGNORECASE
+)
+NOTICE_DUTY_RE = re.compile(r"\bgive us notice\b|\btell us\b")
+# What a passage says when it rules a cause of loss out.
+RULES_OUT_RE = re.compile(r"\bdo not (?:insure|cover|pay)\b|\b(?:not covered|excluded)\b")
+# Words for a line of coverage rather than a cause of loss.
+COVERAGE_LINE_RE = re.compile(
+    r"\b(?:coverages?|limits?|deductibles?|dwelling|structures?|insurance|uninsured"
+    r"|underinsured)\b",
+    re.IGNORECASE,
+)
 # A line about the wording, so it needs a passage citation.
 MENTION_RE = re.compile(
     r"\b(?i:coverage)\s+[A-F]\b|\b(?i:section\s+i+)\b|\b(?i:policy\s+wording|exclusions?"
@@ -95,16 +119,26 @@ def mentions_wording(raw_line: str) -> bool:
     return bool(REPORT_LEAD_RE.match(line) or MENTION_RE.search(line))
 
 
-def _about_the_policy(raw_line: str) -> str | None:
-    """What follows "The policy says", or None if the line is not purely about the policy."""
+def _why_not_about_the_policy(raw_line: str) -> str:
+    """A fixed code for why the line is not purely about the policy, or "" if it is."""
     line = _clean(raw_line)
-    lead = REPORT_LEAD_RE.match(line)
-    if lead is None or CONCLUSION_RE.search(line):
-        return None
+    if not REPORT_LEAD_RE.match(line):
+        return "no_policy_lead"
+    if CONCLUSION_RE.search(line):
+        return "draws_conclusion"
     # The citations themselves are gone from ``line``; a masked name is not.
     if THIS_CLAIM_RE.search(line) or "[policyholder]" in raw_line.lower():
+        return "names_this_claim"
+    return ""
+
+
+def _about_the_policy(raw_line: str) -> str | None:
+    """What follows "The policy says", or None if the line is not purely about the policy."""
+    if _why_not_about_the_policy(raw_line):
         return None
-    return line[lead.end() :]
+    line = _clean(raw_line)
+    lead = REPORT_LEAD_RE.match(line)
+    return line[lead.end() :] if lead else None
 
 
 def _verdict(text: str) -> re.Match[str] | None:
@@ -118,7 +152,7 @@ def _in_passage(phrase: str, wording: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(phrase.lower())}(?!\w)", wording) is not None
 
 
-def _grounded(rest: str, wording: str, with_verdict: bool) -> bool:
+def _grounded(rest: str, wording: str, with_verdict: bool, general: bool = False) -> bool:
     """Every definite thing the line names ("the garage") stands in the passage.
 
     Beside a verdict, the word before it must match too ("to the dwelling"), and a line
@@ -126,7 +160,7 @@ def _grounded(rest: str, wording: str, with_verdict: bool) -> bool:
     """
     for match in DEFINITE_RE.finditer(rest):
         before, noun = match.groups()
-        if POLICY_NOUN_RE.fullmatch(noun):
+        if POLICY_NOUN_RE.fullmatch(noun) or (general and GENERAL_NOUN_RE.fullmatch(noun)):
             continue
         if not with_verdict:
             phrase = f"the {noun}"
@@ -158,20 +192,65 @@ def reports_wording(raw_line: str, wording: str | None) -> bool:
     """True if the line only reports the passages it cites, so words that would steer a
     decision elsewhere ("settled at actual cash value", "must give notice") are the
     policy's own. Each such word has to stand in the passage, and no money may appear."""
+    return not why_not_a_report(raw_line, wording)
+
+
+def why_not_a_report(raw_line: str, wording: str | None) -> str:
+    """A fixed code, never any of the line, or "" if it is a report."""
     rest = _about_the_policy(raw_line)
-    if rest is None or has_money(rest):
-        return False
+    if rest is None:
+        return _why_not_about_the_policy(raw_line)
+    if has_money(rest):
+        return "holds_money"
     if wording is None:
-        return True
+        return ""
     flat = _flat(wording)
-    words = [match.group() for match in DECISION_WORD_RE.finditer(rest)]
-    words += [
-        match.group("action").split()[-1]
-        for match in DIRECTIVE_RE.finditer(rest)
-        if not RECORDS_CHECK_RE.fullmatch(match.group("action"))
-    ]
-    return all(_in_passage(word, flat) for word in words) and _grounded(
-        rest, flat, with_verdict=_verdict(_clean(raw_line)) is not None
+    if not all(_in_passage(match.group(), flat) for match in DECISION_WORD_RE.finditer(rest)):
+        return "decision_word_not_in_passage"
+    if not all(_duty_in_passage(match, flat) for match in DIRECTIVE_RE.finditer(rest)):
+        return "duty_not_in_passage"
+    verdict = _verdict(_clean(raw_line)) is not None
+    general = not verdict and not DECISION_WORD_RE.search(rest)
+    if not _grounded(rest, flat, with_verdict=verdict, general=general):
+        return "thing_not_in_passage"
+    return ""
+
+
+def _duty_in_passage(directive: re.Match[str], flat: str) -> bool:
+    action = directive.group("action")
+    if NOTICE_VERB_RE.fullmatch(action) and NOTICE_DUTY_RE.search(flat):
+        return True
+    return bool(RECORDS_CHECK_RE.fullmatch(action)) or _in_passage(action.split()[-1], flat)
+
+
+def attribute_duty(raw_line: str) -> str:
+    """Put "The policy says:" before a bare duty or deadline; return other lines unchanged.
+
+    Call it only on a line that cites policy passages and nothing else. A line with a
+    verdict or a decision word is left alone, so it is never made to look like a report.
+    """
+    line = _clean(raw_line)
+    if (
+        not DUTY_SUBJECT_RE.match(line)
+        or not (DIRECTIVE_RE.search(line) or DURATION_RE.search(line))
+        or DECISION_WORD_RE.search(line)
+        or _verdict(line) is not None
+    ):
+        return raw_line
+    return f"The policy says: {LINE_MARK_RE.sub('', raw_line).replace('**', '')}"
+
+
+def reports_exclusion(raw_line: str, wording: str | None) -> bool:
+    """True if the line reports a cause of loss that its own passage rules out.
+
+    "Seepage over 14 days is not covered" is policy wording. "There is no dwelling
+    coverage" is about what the claim's snapshot holds, so it never counts.
+    """
+    return (
+        wording is not None
+        and RULES_OUT_RE.search(_flat(wording)) is not None
+        and COVERAGE_LINE_RE.search(_clean(raw_line)) is None
+        and reports_wording(raw_line, wording)
     )
 
 

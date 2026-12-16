@@ -13,7 +13,8 @@ doesn't mean an AI answer is right: a person has to read that.
 
 A MISS is a finding, and the exit code stays 0. A figure on a claim whose coverage was
 never migrated (JVM-CL-250902) fails the whole run with exit code 1. The report names
-records and reasons, never the question, the answer or a figure.
+records and reasons, never the question, the answer or a figure. For a rejected answer it
+names each check that failed and what the line cited, such as figure_unmigrated/coverage.
 """
 
 from __future__ import annotations
@@ -33,18 +34,30 @@ from typing import Any
 from app.config import PROJECT_ROOT, Settings
 from app.db import transaction
 from app.legacy.coverage import coverage_view
-from app.modernization.bedrock import BedrockConverseGateway, BedrockUnavailable, TitanEmbedder
+from app.modernization.bedrock import (
+    BedrockConverseGateway,
+    BedrockUnavailable,
+    Embedding,
+    TitanEmbedder,
+)
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import MATCH_LIMIT, ClaimAnswer, answer_question
 from app.modernization.claim_search import (
     AMOUNT_RE,
     COVERAGE_SECTION_RE,
     PERCENT_RE,
+    RATE_LIMIT_RETRIES,
     ClaimSearch,
     Embedder,
 )
 from app.modernization.claim_summary import figures, has_money, unmigrated_coverage
-from app.modernization.contracts import ModelGateway, RetrievalHit, SearchOutcome
+from app.modernization.contracts import (
+    ModelGateway,
+    ModelRequest,
+    ModelResult,
+    RetrievalHit,
+    SearchOutcome,
+)
 from app.modernization.local_baseline import DeterministicSummaryGateway
 from app.modernization.policy_documents import PolicyDocument, policy_documents
 from app.repositories import Repositories
@@ -66,6 +79,7 @@ class Result:
     answer: str
     problems: tuple[str, ...]
     figure_shown: bool = False
+    rejected: bool = False
 
     @property
     def passed(self) -> bool:
@@ -83,6 +97,36 @@ class Result:
         if self.problems:
             parts.append(f"why: {'; '.join(self.problems)}")
         return " | ".join(parts)
+
+
+def patiently[T](call: Callable[[], T], wait: Callable[[float], None]) -> T:
+    """Pause before the call, and when the gateway says it came too fast, wait and retry."""
+    wait(PAUSE_SECONDS)
+    for _ in range(RATE_LIMIT_RETRIES):
+        try:
+            return call()
+        except BedrockUnavailable as exc:
+            if exc.retry_after_seconds is None:
+                raise
+            wait(exc.retry_after_seconds)
+    return call()
+
+
+class PacedGateway:
+    def __init__(self, gateway: ModelGateway, wait: Callable[[float], None]) -> None:
+        self.gateway, self.wait = gateway, wait
+
+    def complete(self, request: ModelRequest) -> ModelResult:
+        return patiently(lambda: self.gateway.complete(request), self.wait)
+
+
+class PacedEmbedder:
+    def __init__(self, embedder: Embedder, wait: Callable[[float], None]) -> None:
+        self.embedder, self.wait = embedder, wait
+        self.model_id, self.dimensions = embedder.model_id, embedder.dimensions
+
+    def embed(self, text: str) -> Embedding:
+        return patiently(lambda: self.embedder.embed(text), self.wait)
 
 
 class RankedSearch:
@@ -195,6 +239,13 @@ def _why_not_shown(section: str, rank: int | None, mode: str) -> str:
     return f"{section} is not in the chosen document's searchable passages"
 
 
+def _answer_code(answer: ClaimAnswer) -> str:
+    if not answer.fallback_used:
+        return "AI"
+    rules = f": {', '.join(answer.rejected_by)}" if answer.rejected_by else ""
+    return f"fallback ({answer.fallback_reason}{rules})"
+
+
 def run_case(
     case: dict[str, Any], claim: dict[str, Any], gateway: ModelGateway, search: ClaimSearch
 ) -> Result:
@@ -241,9 +292,10 @@ def run_case(
         mode=mode,
         first=(hits[0].evidence_number or hits[0].passage_id) if hits else "nothing",
         ranks=ranks,
-        answer="AI" if not answer.fallback_used else f"fallback ({answer.fallback_reason})",
+        answer=_answer_code(answer),
         problems=tuple(problems),
         figure_shown=figure_shown,
+        rejected=bool(answer.rejected_by),
     )
 
 
@@ -260,16 +312,20 @@ def run_cases(
     seed_database(database_path)
     numbers = add_case_claims(database_path, cases)
     repositories = Repositories(database_path)
+    if embedder is not None:
+        embedder = PacedEmbedder(embedder, wait)
+    if not isinstance(gateway, DeterministicSummaryGateway):
+        gateway = PacedGateway(gateway, wait)
     search = ClaimSearch(repositories, cache_path=cache_path, embedder=embedder)
     results: list[Result] = []
     for case in cases:
         number = numbers[case["id"]]
         if embedder is not None:
             try:
-                search.prepare(number, wait=wait, pause_seconds=PAUSE_SECONDS)
+                # The embedder paces itself, so no second pause between records.
+                search.prepare(number, wait=lambda _seconds: None, pause_seconds=0)
             except BedrockUnavailable:
                 pass  # The case still runs; its mode then says why words were matched.
-            wait(PAUSE_SECONDS)
         claim = repositories.get_claim(number)
         if claim is None:
             raise ValueError(f"{case['id']}: {number} is not a seeded claim.")
@@ -285,6 +341,8 @@ def _print_totals(results: list[Result]) -> bool:
     print()
     print(f"{len(results) - len(misses)} PASS, {len(misses)} MISS, {len(results)} cases")
     print(f"MISS: {', '.join(misses) or 'none'}")
+    rejected = sum(result.rejected for result in results)
+    print(f"Answers rejected by the output checks: {rejected}")
     print(f"AI answers shown: {answers}. The must-not-say lists test little without one.")
     leaks = [result.case_id for result in results if result.figure_shown]
     if leaks:
@@ -297,12 +355,19 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--no-key", action="store_true", help="ignore a key that is set")
+    parser.add_argument("--only", nargs="+", metavar="CASE", help="run just these case IDs")
     arguments = parser.parse_args()
+    cases = load_cases()
+    if arguments.only:
+        unknown = set(arguments.only) - {case["id"] for case in cases}
+        if unknown:
+            parser.error(f"no such case: {', '.join(sorted(unknown))}")
+        cases = [case for case in cases if case["id"] in arguments.only]
     settings = Settings.from_env()
     with_key = settings.bedrock_enabled and not arguments.no_key
     with tempfile.TemporaryDirectory() as folder:
         clean = run_cases(
-            load_cases(),
+            cases,
             Path(folder) / "cases.db",
             # The shared cache holds vectors by text fingerprint, so nothing is paid for twice.
             settings.database_path.with_name("embeddings.db"),

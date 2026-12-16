@@ -14,6 +14,7 @@ import pytest
 
 from app.config import PROJECT_ROOT
 from app.modernization import claim_search
+from app.modernization.bedrock import BedrockUnavailable
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import AnswerLine, ClaimAnswer
 from app.modernization.local_baseline import DeterministicSummaryGateway
@@ -153,6 +154,52 @@ def answer_saying(text):
 def test_the_must_not_say_list_is_checked(text, problem):
     found = script.forbidden_words(CASES["item-01"], answer_saying(text))
     assert found == ([problem] if problem else [])
+
+
+def test_a_rejection_names_the_rule_and_never_the_answer(tmp_path, capsys):
+    gateway = ScriptedGateway("- This quokka is covered. [JVM-EV-260042]")
+    run(tmp_path, ["item-01"], gateway)
+    out = capsys.readouterr().out
+    assert "answer=fallback (recommendation: applies_to_loss/evidence)" in out
+    assert "Answers rejected by the output checks: 1" in out
+    assert "quokka" not in out
+
+
+class BusyGateway(ScriptedGateway):
+    """Says the first calls came too fast."""
+
+    def __init__(self, refusals, retry_after):
+        super().__init__("- A branch was seen on the garage roof. [JVM-EV-260042]")
+        self.refusals, self.retry_after = refusals, retry_after
+
+    def complete(self, request):
+        if self.refusals:
+            self.refusals -= 1
+            raise BedrockUnavailable("x", reason="http_error", retry_after_seconds=self.retry_after)
+        return super().complete(request)
+
+
+def test_model_calls_are_paced_and_wait_out_a_rate_limit(tmp_path, capsys):
+    _, waits = run(tmp_path, ["item-01"], BusyGateway(2, 47))
+    assert waits == [script.PAUSE_SECONDS, 47, 47]
+    assert "answer=AI" in capsys.readouterr().out
+
+
+def test_other_model_failures_are_not_retried(tmp_path, capsys):
+    _, waits = run(tmp_path, ["item-01"], BusyGateway(1, None))
+    assert waits == [script.PAUSE_SECONDS]
+    assert "answer=fallback (http_error)" in capsys.readouterr().out
+
+
+def test_only_runs_the_named_cases_and_refuses_an_unknown_one(monkeypatch):
+    ran = []
+    monkeypatch.setattr(script, "run_cases", lambda cases, *_: ran.extend(cases) or True)
+    monkeypatch.setattr("sys.argv", ["caller_cases", "--no-key", "--only", "water-02"])
+    script.main()
+    assert [case["id"] for case in ran] == ["water-02"]
+    monkeypatch.setattr("sys.argv", ["caller_cases", "--no-key", "--only", "nope"])
+    with pytest.raises(SystemExit):
+        script.main()
 
 
 # A figure on the unmigrated claim fails the whole run.
