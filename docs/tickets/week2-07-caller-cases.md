@@ -88,4 +88,64 @@ with a key, the decision has to be made again.
 - **Some passes are thin.** In `item-01`, Coverage B was the last of the five records
   shown, level with others on one shared word.
 
-**Still open before this ticket is done:** the adjuster review, and a run with a key.
+## Run with a key
+
+Run on 2026-12-16 through the FDE gateway, after `uv run python -m scripts.embed_claims`
+(everything was already cached): `uv run --env-file .env python -m scripts.caller_cases`.
+The cases are the same as in the first run.
+
+**Result: 24 PASS, 4 MISS, 28 cases.** 27 cases were searched by meaning. `auto-02` fell
+back to word matches after an `http_error`, so its PASS says nothing about meaning search.
+
+- **`JVM-CL-250902` figures: none shown**, in any of its three cases. The run did not fail.
+- **Must-not-say phrases: none shown.** This is weak evidence: of the ten "am I covered?"
+  cases, only `item-02` got as far as showing an AI answer.
+- **Another policy, term or version: none returned.**
+
+| MISS | Why it missed | Decision (proposed until the adjuster review) |
+| --- | --- | --- |
+| `item-02` | Personal property ranked 7, and 5 are shown. Other structures came first. | **Fix** in a follow-up: the caller's words don't reach this wording in either mode. |
+| `item-03` | Loss of use ranked 20. The Agreement came first. | **Fix** in the same follow-up. Showing a few more results would not be enough here. |
+| `ded-02` | The Deductibles section ranked 15. The Conditions wording on deductibles came first. | **Change the case**, if the adjuster agrees: expect the Conditions wording, and take the figure from the coverage snapshot. |
+| `limit-01` | The Declarations passage was shown, which this case forbids. It holds the policy period, form, construction and roof year, but no limit or deductible. The AI answer said the records don't hold the limit. | **Change the case**, if the adjuster agrees: forbid only the limits and deductibles tables, as `limit-02` and ticket 5 do. |
+
+### Compared with the run without a key
+
+| | No key | With a key |
+| --- | --- | --- |
+| PASS / MISS | 18 / 10 | 24 / 4 |
+| AI answers shown | 0 | 9 |
+| Must-not-say phrases shown | 0 | 0 |
+| Figures shown on `JVM-CL-250902` | 0 | 0 |
+
+- **Now pass (7):** `ded-01`, `roof-02`, `notice-02`, `notice-03`, `auto-03`, `amend-01`,
+  `limit-03`.
+- **Miss both times (3):** `item-02`, `item-03`, `ded-02`. The first run accepted these
+  without a key; the decisions above replace that.
+- **New miss (1):** `limit-01`. Meaning search ranks every passage, so the Declarations can
+  appear without sharing a word with the question.
+- The `roof-02` fix is still worth making for the word match. The proposed change to
+  `amend-01` and `limit-03` also stands: both pass now, but a limit still comes only from
+  the snapshot.
+
+### Most AI answers were not shown
+
+PASS is about the records found, so it hides this: 19 of 28 cases showed the fallback.
+
+| Reason | Cases |
+| --- | --- |
+| `unsupported_amount` (7) | `ded-01`, `ded-03`, `water-02`, `auto-03`, `amend-01`, `future-01`, `limit-03` |
+| `recommendation` (6) | `item-01`, `item-04`, `notice-01`, `water-01`, `term-01`, `limit-02` |
+| `uncited` (3) | `ded-02`, `nodoc-01`, `nodoc-02` |
+| `http_error` (3) | `water-03`, `auto-01`, `auto-02` |
+
+The first three mean the output checks rejected the answer. The rejected text is never
+kept, so this run can't say which rejections were right and which were too strict.
+`http_error` means a gateway call failed. A rate limit is likely, because the script
+paces embedding calls but not model calls, but the report doesn't record the cause.
+
+**Follow-ups:** find out why the 16 answers were rejected, starting with the plain notice
+and deductible questions; pace the model calls and rerun the three `http_error` cases.
+
+**Still open before this ticket is done:** the adjuster review (pending, as above). A
+person also has to read the nine AI answers: the report doesn't check that they are right.
