@@ -6,8 +6,9 @@ See docs/tickets/week2-03-meaning-search.md. Rules this module keeps (CLAUDE.md)
   passages of the one policy document chosen for its loss date. Nothing else is scored.
 * Only redacted text is embedded: no policyholder name, address or AS400-* reference.
 * On a claim with unmigrated coverage, the document's limit and deductible sections are not
-  candidates and any amount left in its wording is masked, so a search can never show a
-  figure the claim's records don't hold.
+  candidates, endorsement schedule lines holding an amount are left out, and any amount or
+  percentage left in its wording is masked, so a search can never show a figure the claim's
+  records don't hold. This follows the claim's own snapshot, not its policy.
 * With no key, an error or a timeout, whole-word matching runs and the result says so.
 * The log line carries claim number, search mode, cost and a reason code only.
 """
@@ -58,7 +59,10 @@ EVIDENCE_EXCERPT_CHARS = 180
 
 COVERAGE_SECTION_RE = re.compile(r"\b(?:limits?|deductibles?)\b", re.IGNORECASE)
 AMOUNT_RE = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b")
+PERCENT_RE = re.compile(r"\b\d+(?:\.\d+)?\s?(?:%|percent\b)", re.IGNORECASE)
 AMOUNT_MASK = "[amount not shown]"
+# An endorsement's schedule is an indented bullet, such as "  - Water backup limit: $10,000".
+SCHEDULE_LINE_RE = re.compile(r"^\s+[-*]\s")
 
 
 class Embedder(Protocol):
@@ -270,7 +274,7 @@ def _candidates(claim: dict[str, Any]) -> list[_Candidate]:
     for passage in document.passages:
         if unmigrated and COVERAGE_SECTION_RE.search(passage.section):
             continue
-        text = AMOUNT_RE.sub(AMOUNT_MASK, passage.text) if unmigrated else passage.text
+        text = _without_figures(passage.text) if unmigrated else passage.text
         wording = _wording(text)
         candidates.append(
             _Candidate(
@@ -280,6 +284,16 @@ def _candidates(claim: dict[str, Any]) -> list[_Candidate]:
             )
         )
     return candidates
+
+
+def _without_figures(text: str) -> str:
+    """Wording for an unmigrated claim: no schedule line with an amount, the rest masked."""
+    kept = (
+        line
+        for line in text.splitlines()
+        if not (SCHEDULE_LINE_RE.match(line) and AMOUNT_RE.search(line))
+    )
+    return PERCENT_RE.sub(AMOUNT_MASK, AMOUNT_RE.sub(AMOUNT_MASK, "\n".join(kept)))
 
 
 def _passage_hit(passage: Passage, wording: str) -> RetrievalHit:

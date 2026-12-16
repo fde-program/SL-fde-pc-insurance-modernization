@@ -84,7 +84,11 @@ CITED_LINE_RE = re.compile(
 )
 # Figures (rule: every figure in a shown line is held by a source the line cites).
 # Record numbers such as JVM-EV-260041 and the redaction masks are not figures.
-RECORD_ID_RE = re.compile(r"\bJVM-[A-Z]{2}-\d+\b|\[[^\]\n]*removed\]", re.IGNORECASE)
+POLICY_DOCUMENT_ID = r"\bJVM-DOC-[A-Z]{2}-\d+-\d{4}(?:-A\d+)?\b"
+POLICY_DOCUMENT_RE = re.compile(POLICY_DOCUMENT_ID, re.IGNORECASE)
+RECORD_ID_RE = re.compile(
+    rf"{POLICY_DOCUMENT_ID}|\bJVM-[A-Z]{{2}}-\d+\b|\[[^\]\n]*removed\]", re.IGNORECASE
+)
 _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
     r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -349,6 +353,17 @@ def coverage_lines(view: CoverageView) -> tuple[SummaryLine, ...]:
     return tuple(SummaryLine(text, COVERAGE_SOURCE_ID, COVERAGE_SOURCE_LABEL) for text in lines)
 
 
+def unmigrated_lines(view: CoverageView) -> tuple[SummaryLine, ...]:
+    """Only the coverage lines that say the records do not hold a limit or deductible."""
+    return coverage_lines(
+        CoverageView(
+            view.generation,
+            tuple(line for line in view.lines if line.amount_usd is None),
+            tuple(line for line in view.deductibles if line.amount_usd is None),
+        )
+    )
+
+
 def gap_lines(claim: dict[str, Any], view: CoverageView) -> tuple[SummaryLine, ...]:
     gaps: list[SummaryLine] = []
     for item in claim["evidence"]:
@@ -602,8 +617,8 @@ def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None
     """Rules that apply to every line of an answer, cited or not: no decision or
     payment word (or a granted, accepted or rejected claim) outside a plain statement
     of this claim's own status, no figure offered as the claim's amount or judged,
-    and on unmigrated coverage no coverage figure and no statement that coverage is
-    absent."""
+    and on unmigrated coverage no coverage figure, no money figure taken from a policy
+    document and no statement that coverage is absent."""
     status = claim.get("status") or ""
     for raw_line in text.splitlines():
         line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
@@ -619,6 +634,8 @@ def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None
         if has_money(line) and JUDGEMENT_RE.search(line):
             raise AnswerRejected(REJECT_RECOMMENDATION)
         if unmigrated and COVERAGE_WORD_RE.search(line):
+            raise AnswerRejected(REJECT_AMOUNT)
+        if unmigrated and has_money(line) and POLICY_DOCUMENT_RE.search(raw_line):
             raise AnswerRejected(REJECT_AMOUNT)
 
 

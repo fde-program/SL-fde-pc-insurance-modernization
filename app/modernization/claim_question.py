@@ -16,8 +16,10 @@ Same rules as the claim summary (CLAUDE.md, docs/adr/0002-human-authority.md):
   insured-value word, so the model can never put a figure on what the records do
   not hold.
 * No key, an error, a timeout or a rejected answer falls back to the
-  claim's closest records (``claim_search``) under a labeled banner. An answer that
-  passes is shown with the closest policy wording, which the model has not seen.
+  claim's closest records (``claim_search``) under a labeled banner. On a claim with
+  an unmigrated limit or deductible, that view first says the records do not hold it,
+  whatever was asked: guessing which questions are about coverage would miss some. An
+  answer that passes is shown with the closest policy wording, which the model has not seen.
 * The log line carries only claim number, model, cost, fallback and a short
   fallback reason: never the question or the answer.
 """
@@ -47,6 +49,7 @@ from app.modernization.claim_summary import (
     redact,
     strip_migration_tag,
     unmigrated_coverage,
+    unmigrated_lines,
 )
 from app.modernization.contracts import (
     WORDS_MODE,
@@ -120,6 +123,8 @@ class ClaimAnswer:
     # Short loggable code for why the fallback ran; "none" when it did not.
     fallback_reason: str = "none"
     search_mode: str = WORDS_MODE
+    # With the fallback only: what the coverage snapshot says was never migrated.
+    coverage_gaps: tuple[AnswerLine, ...] = ()
 
 
 def clean_question(raw: str) -> str:
@@ -134,6 +139,15 @@ def clean_question(raw: str) -> str:
 
 def coverage_text(view: CoverageView) -> str:
     return "\n".join(line.text for line in coverage_lines(view))
+
+
+def coverage_gaps(view: CoverageView) -> tuple[AnswerLine, ...]:
+    """Cited lines saying which limits and deductibles the records do not hold."""
+    if not unmigrated_coverage(view):
+        return ()
+    return tuple(
+        AnswerLine(line.text, (_source(COVERAGE_CITE),)) for line in unmigrated_lines(view)
+    )
 
 
 def question_input(claim: dict[str, Any], view: CoverageView, question: str) -> str:
@@ -264,6 +278,7 @@ def answer_question(
         estimated_cost_usd=round(cost, 6),
         fallback_used=reason != "none",
         fallback_reason=reason,
+        coverage_gaps=coverage_gaps(view) if reason != "none" else (),
     )
     log_answer(answer)
     return answer
