@@ -136,6 +136,28 @@ claim numbers, counts and cost only.
 Run it again after adding claims or evidence, changing policy documents, or
 deleting the cache file. Resetting the database doesn't clear the cache.
 
+### Caller-worded cases
+
+```bash
+uv run python -m scripts.caller_cases                    # no key: word matches
+uv run --env-file .env python -m scripts.caller_cases    # with the FDE gateway key
+```
+
+This asks every question in `training/evaluation/caller_cases.json` and prints one
+line per case: PASS or MISS, the search mode, what came back first, the rank of
+each expected section, and why a MISS missed. Totals come last. It runs apart from
+the tests, in a throwaway database. A MISS is a finding and leaves the exit code at
+0; a figure shown on a claim with unmigrated coverage fails the run with exit code 1.
+
+The script never loads `.env` itself, so a plain run makes no paid call. With the
+key it makes one model call and one question embedding per case, and waits 4 seconds
+between embedding calls; the first run also embeds the documents that aren't in
+`.local/embeddings.db` yet. PASS doesn't mean an AI answer is right: read the answer.
+Review notes and decisions on each MISS are in
+[ticket 7](tickets/week2-07-caller-cases.md#first-run).
+
+### Why the fallback ran
+
 `reason` says why the fallback ran, as a short code and never the answer text:
 
 | Reason | Meaning |
