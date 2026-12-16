@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
@@ -572,6 +573,7 @@ def check_figures(
     claim: dict[str, Any],
     unmigrated: bool,
     coverage_cited: bool = False,
+    wording_report: bool = False,
 ) -> None:
     """The shared figure rules for one shown line; raise AnswerRejected if one breaks.
 
@@ -584,11 +586,14 @@ def check_figures(
        as the claim's amount.
     3. On a claim with unmigrated coverage, any figure in a line with a coverage or
        insured-value word is rejected, however it is worded and whatever it cites.
+
+    ``wording_report`` marks a line already found to only report cited policy wording and
+    to hold no money, so "must give notice within 60 days" does not offer an amount.
     """
     found = figures(line_text)
     if not found:
         return
-    if AMOUNT_PRESENTED_RE.search(line_text):
+    if not wording_report and AMOUNT_PRESENTED_RE.search(line_text):
         raise AnswerRejected(REJECT_RECOMMENDATION)
     if unmigrated and COVERAGE_WORD_RE.search(line_text):
         raise AnswerRejected(REJECT_AMOUNT)
@@ -613,23 +618,30 @@ def check_shown_line(line_text: str) -> None:
         raise AnswerRejected(REJECT_RECOMMENDATION)
 
 
-def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None:
+def check_every_line(
+    text: str,
+    claim: dict[str, Any],
+    unmigrated: bool,
+    wording_report: Callable[[str], bool] = lambda _line: False,
+) -> None:
     """Rules that apply to every line of an answer, cited or not: no decision or
     payment word (or a granted, accepted or rejected claim) outside a plain statement
     of this claim's own status, no figure offered as the claim's amount or judged,
     and on unmigrated coverage no coverage figure, no money figure taken from a policy
-    document and no statement that coverage is absent."""
+    document and no statement that coverage is absent. A line that only reports cited
+    policy wording (``wording_report``) may repeat the policy's own decision words."""
     status = claim.get("status") or ""
     for raw_line in text.splitlines():
         line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
+        report = wording_report(raw_line)
         decision = DECISION_WORD_RE.search(line) or CLAIM_DECISION_RE.search(line)
-        if decision and not plain_status_line(line, status):
+        if decision and not report and not plain_status_line(line, status):
             raise AnswerRejected(REJECT_RECOMMENDATION)
         if unmigrated and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line)):
             raise AnswerRejected(REJECT_AMOUNT)
         if not figures(line):
             continue
-        if AMOUNT_PRESENTED_RE.search(line):
+        if not report and AMOUNT_PRESENTED_RE.search(line):
             raise AnswerRejected(REJECT_RECOMMENDATION)
         if has_money(line) and JUDGEMENT_RE.search(line):
             raise AnswerRejected(REJECT_RECOMMENDATION)

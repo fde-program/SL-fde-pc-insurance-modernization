@@ -45,7 +45,7 @@ from app.modernization.contracts import (
     SearchOutcome,
 )
 from app.modernization.local_baseline import search_terms, word_score
-from app.modernization.policy_documents import Passage, policy_documents
+from app.modernization.policy_documents import Passage, PolicyDocument, policy_documents
 from app.repositories import Repositories
 
 logger = logging.getLogger("app.claim_search")
@@ -270,20 +270,32 @@ def _candidates(claim: dict[str, Any]) -> list[_Candidate]:
     document = document_for_claim(claim, policy_documents()).document
     if document is None:
         return candidates
+    for passage, text in _claim_passages(claim, document):
+        hit = _passage_hit(passage, _wording(text))
+        candidates.append(_Candidate(hit, embed_text=text, word_text=f"{hit.title} {hit.excerpt}"))
+    return candidates
+
+
+def _claim_passages(
+    claim: dict[str, Any], document: PolicyDocument
+) -> Iterable[tuple[Passage, str]]:
+    """Each passage this claim may show, with its text as this claim may show it."""
     unmigrated = unmigrated_coverage(coverage_view(claim["coverage_snapshot"]))
     for passage in document.passages:
         if unmigrated and COVERAGE_SECTION_RE.search(passage.section):
             continue
-        text = _without_figures(passage.text) if unmigrated else passage.text
-        wording = _wording(text)
-        candidates.append(
-            _Candidate(
-                _passage_hit(passage, wording),
-                embed_text=text,
-                word_text=f"{passage.title} {wording}",
-            )
-        )
-    return candidates
+        yield passage, _without_figures(passage.text) if unmigrated else passage.text
+
+
+def shown_passages(claim: dict[str, Any], document: PolicyDocument) -> tuple[RetrievalHit, ...]:
+    """The document as the passage page shows it: the same text a search or a model gets."""
+    return tuple(
+        _passage_hit(passage, _wording(text)) for passage, text in _claim_passages(claim, document)
+    )
+
+
+def without_amounts(text: str) -> str:
+    return AMOUNT_RE.sub(AMOUNT_MASK, text)
 
 
 def _without_figures(text: str) -> str:

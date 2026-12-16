@@ -287,6 +287,10 @@ html.js [data-disclosure-panel]:not(.is-open) { display: none; }
 .question-answer h3 { margin: var(--space-lg) 0 var(--space-xs); }
 .question-answer ul + .summary-banner { margin-top: var(--space-lg); }
 .passage-text { margin: var(--space-sm) 0; white-space: pre-wrap; overflow-wrap: break-word; }
+.question-answer .summary-cite { white-space: normal; overflow-wrap: anywhere; }
+.policy-passage { scroll-margin-top: 6rem; padding: var(--space-lg); border-bottom: 1px solid var(--color-rule); }
+.policy-passage:target { background: var(--color-warning-soft); outline: 0.1875rem solid var(--color-focus); }
+.policy-passage h2 { font-size: var(--text-lg); }
 .evidence-ledger { display: grid; border-top: 1px solid var(--color-ink); }
 .evidence-entry { padding: var(--space-xl) 0; border-bottom: 1px solid var(--color-rule); }
 .evidence-entry > header { display: flex; align-items: start; justify-content: space-between; gap: var(--space-lg); }

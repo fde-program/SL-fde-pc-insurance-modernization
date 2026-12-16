@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="/claims">Claims</a><span aria-hidden="true">/</span><a href="/claims/{{ claim_number }}"><code>{{ claim_number }}</code></a><span aria-hidden="true">/</span><code>{{ document.document_id }}</code></nav>
+<header class="page-head">
+  <h1>{{ document.document_id }}</h1>
+  <p>The policy document in force on this claim's loss date. Read-only, with the name and address removed.</p>
+</header>
+<dl class="fact-grid fact-grid--compact">
+  <div><dt>Policy term</dt><dd>{{ document.term_start }} to {{ document.term_end }}</dd></div>
+  <div><dt>Effective</dt><dd>{{ document.effective_date }}</dd></div>
+  <div><dt>Form edition</dt><dd>{{ document.form_edition }}</dd></div>
+</dl>
+<p class="constraint-note">{% if figures_hidden %}This claim's limit or deductible was not migrated, so the document's coverage and deductible tables are left out and other amounts are masked. Check the archived Polaris form.{% else %}Coverage figures for this claim come only from its frozen coverage snapshot, not from this document.{% endif %} Whether the wording applies to the loss is for a person to decide.</p>
+{% for passage in passages %}
+<section class="policy-passage" id="{{ passage.passage_id.split('#')[1] }}" aria-labelledby="passage-title-{{ loop.index }}">
+  <h2 id="passage-title-{{ loop.index }}">{{ passage.title }}</h2>
+  <p class="passage-text">{{ passage.excerpt }}</p>
+</section>
+{% endfor %}
+{% endblock %}
