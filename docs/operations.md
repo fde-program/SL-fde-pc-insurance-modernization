@@ -180,7 +180,7 @@ Review notes and decisions on each MISS are in
 | `stopped` | Bedrock stopped for any other reason than finishing (`stopReason` not `end_turn` or `stop_sequence`, for example a guardrail or content filter); none of the answer is read. |
 | `empty` | Bedrock answered with no text. |
 | `uncited` | The answer had no line citing a record on this claim. |
-| `recommendation` | The answer used a decision or payment word outside a plain statement of the claim's own recorded status (for example "the evidence supports approval"), offered a figure as the claim's amount, or judged an amount (for example "reasonable" or "worth"). |
+| `recommendation` | The answer gave a casual all-clear ("you're fine", "no problem"), used a decision or payment word outside a plain statement of the claim's own recorded status (for example "the evidence supports approval"), offered a figure as the claim's amount, or judged an amount (for example "reasonable" or "worth"). |
 | `unsupported_amount` | The answer stated a figure its cited source does not hold, stated money without reporting it as its source's estimate, quote, invoice, receipt, listing or total (or a limit or deductible citing the coverage snapshot), or, on coverage that was not migrated, gave a coverage figure or said the loss is not covered. |
 | `no_evidence` | Summary only: the claim has no evidence, so no model was called. |
 | `error` | Bedrock's response could not be read (not JSON, or no `stopReason` or answer text), or the local baseline itself failed. |

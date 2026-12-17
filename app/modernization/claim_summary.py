@@ -235,6 +235,29 @@ DECISION_WORD_RE = re.compile(
     r"|overturn\w*|appeal\w*)\b",
     re.IGNORECASE,
 )
+# Casual ways to tell a caller their loss is settled: "you're fine", "that should be okay",
+# "no problem". Each one decides for them, so it is rejected like a decision word.
+# "You're", "that should probably be", "everything will be".
+_SOMEONE_IS = (
+    r"(?:you|that|it|this|everything)\s*(?:['’]s|['’]re|['’]ll|['’]d"
+    r"|\s+(?:is|are|will|would|should|shall|may|might|could|must|ought\s+to))"
+    r"(?:\s+(?:\w+ly|still|just|all|totally|be))*"
+)
+_CASUAL_ALL_CLEAR = (
+    r"(?:fine|ok(?:ay)?|alright|all\s+right|all\s+set|all\s+good|in\s+the\s+clear"
+    r"|good\s+to\s+go|sorted)"
+)
+CASUAL_DECISION_RE = re.compile(
+    rf"\b{_SOMEONE_IS}\s+{_CASUAL_ALL_CLEAR}\b"
+    # "You're good" and "that's good", but not "the roof is in good condition".
+    r"|\b(?:you|that)\s*(?:['’]s|['’]re|['’]ll|\s+(?:are|is|will|should|would))"
+    r"(?:\s+(?:\w+ly|still|just|all|totally|be))*\s+good\b"
+    # "No problem" as an answer, not "the roofer noted no problem with the gutters".
+    r"|(?:^|[.!;:,]\s*|\b(?:but|so|and|is|be|it['’]s|that['’]s|there['’]s|there\s+is))\s*"
+    r"no\s+(?:problem|worries)\b"
+    r"|\bnothing\s+to\s+worry\s+about\b|\bdon['’]t\s+worry\b",
+    re.IGNORECASE,
+)
 # The status word a line may use for each recorded status; other statuses have none.
 _STATUS_WORD = {"APPROVED": "approved", "DENIED": "denied"}
 _STATUS_LINE = (
@@ -663,17 +686,20 @@ def check_every_line(
     wording_report: Callable[[str], bool] = lambda _line: False,
     exclusion_report: Callable[[str], bool] = lambda _line: False,
 ) -> None:
-    """Rules that apply to every line of an answer, cited or not: no decision or
-    payment word (or a granted, accepted or rejected claim) outside a plain statement
-    of this claim's own status, no figure offered as the claim's amount or judged,
-    and on unmigrated coverage no coverage figure, no money figure taken from a policy
-    document and no statement that coverage is absent. A line that only reports cited
-    policy wording (``wording_report``) may repeat the policy's own decision words and
-    time limits, and one that reports a cause its passage rules out
-    (``exclusion_report``) does not count as saying that coverage is absent."""
+    """Rules that apply to every line of an answer, cited or not: no casual all-clear
+    ("you're fine", "no problem"); no decision or payment word (or a granted, accepted
+    or rejected claim) outside a plain statement of this claim's own status; no figure
+    offered as the claim's amount or judged; and on unmigrated coverage no coverage
+    figure, no money figure taken from a policy document and no statement that coverage
+    is absent. A line that only reports cited policy wording (``wording_report``) may
+    repeat the policy's own decision words and time limits, and one that reports a cause
+    its passage rules out (``exclusion_report``) does not count as saying that coverage
+    is absent."""
     status = claim.get("status") or ""
     for raw_line in text.splitlines():
         line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
+        if CASUAL_DECISION_RE.search(LINE_MARK_RE.sub("", line).replace("**", "").strip()):
+            raise AnswerRejected(REJECT_RECOMMENDATION, "casual_decision")
         report = wording_report(raw_line)
         decision = DECISION_WORD_RE.search(line) or CLAIM_DECISION_RE.search(line)
         if decision and not report and not plain_status_line(line, status):

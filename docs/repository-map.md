@@ -47,7 +47,7 @@ Templates and static assets depend on route-provided view models. They do not ca
 | Change a workflow rule | `app/domain.py` | relevant service and journey test |
 | Change a page | relevant route | template, CSS, page/security tests |
 | Extend a modernization seam | `app/modernization/contracts.py` | `app/modernization/local_baseline.py`, `docs/architecture.md` limits |
-| Change the claim summary | `app/modernization/claim_summary.py` | `app/modernization/bedrock.py`, `tests/test_claim_summary.py`, `tests/test_summary_output_checks.py`, `tests/test_bedrock_gateway.py` |
+| Change the claim summary | `app/modernization/claim_summary.py` | `app/modernization/bedrock.py`, `tests/test_claim_summary.py`, `tests/test_summary_output_checks.py`, `tests/test_casual_phrases.py`, `tests/test_bedrock_gateway.py` |
 | Change "Ask about this claim" | `app/modernization/claim_question.py` | `app/routes/web.py` (`ask_about_claim`), `app/templates/claim_detail.html`, `tests/test_claim_question.py`, `tests/test_unmigrated_coverage.py`, `tests/test_document_amounts.py` |
 | Change how answers may use policy wording | `app/modernization/policy_wording.py` | `app/modernization/claim_question.py`, `app/routes/web.py` (`claim_policy_document`), `app/templates/claim_document.html`, `tests/test_passage_citations.py`, `tests/test_answer_check_rules.py` |
 | Change how policy documents are split or redacted | `app/modernization/policy_documents.py` | `scripts/policy_passages.py`, `tests/test_policy_documents.py` |

@@ -220,4 +220,9 @@ also rejected and would be again. In this run their answers passed the checks un
 don't say an answer is right). If "am I covered?" answers keep being rejected as
 `applies_to_loss`, change the prompt, not the rule.
 
+**Casual decision phrases.** At Dana's request, the ten "am I covered?" cases also must not
+say "you're fine", "you are fine", "you're good", "you should be fine", "that should be
+okay" or "no problem", and the output checks reject these and similar all-clears
+(`casual_decision`). The runs above predate this.
+
 **Still open before this ticket is done:** the adjuster review (pending, as above).

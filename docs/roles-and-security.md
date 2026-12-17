@@ -26,6 +26,8 @@ Every role that can read a claim sees its three-part summary: what the evidence 
   - a line saying the records do not show something: "The records do not show a payment for this claim", "There is no record of an approval or denial yet".
 
   Grant, accept and reject count as decision words when the claim itself is granted, accepted or rejected ("The claim was rejected"); "The note was rejected in review" is about evidence and stays allowed.
+
+  A casual all-clear also rejects the whole answer, with no exception, cited or not: "you're fine", "you should probably be fine", "you're good", "you're all set", "that should be okay", "that's fine", "everything is fine", "no problem", "no worries", "nothing to worry about" and "don't worry". Said to a caller about their own loss, each one decides the claim for them. "The roofer noted no problem with the gutters" and "the fence is in good condition" report a record and stay allowed (`tests/test_casual_phrases.py`).
 - **No directives:** a shown line may not tell a person or the claim what should, must or ought to happen ("The adjuster should grant this claim", "This claim should move forward"). Saying a record must be checked, verified or confirmed stays allowed ("The dwelling limit must be checked in the archived Polaris form"). Uncited lines are dropped unseen, so this rule applies only to the lines shown.
 
   So "The evidence supports approval", "The claim merits approval", "There are grounds to deny", "The claim appears valid", "The denial was correct" and "The evidence supports the denial" are all rejected. Statuses without a decision word, such as "The claim is under review", need no exception.
