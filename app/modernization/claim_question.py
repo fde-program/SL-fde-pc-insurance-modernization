@@ -103,7 +103,7 @@ logger = logging.getLogger("app.claim_question")
 QUESTION_MAX_CHARS = 300
 ANSWER_FALLBACK_BANNER = "AI answer unavailable. Showing the closest records (not AI answers)."
 FEATURE = "claim-question"
-PROMPT_VERSION = "claim-question-v6"
+PROMPT_VERSION = "claim-question-v7"
 MAX_OUTPUT_TOKENS = 400
 FALLBACK_MODEL = "keyword-retriever"
 MATCH_LIMIT = 5
@@ -119,6 +119,15 @@ ELLIPSIS_RE = re.compile(r"\.\.\.|…")
 MAX_WORDS_OUTSIDE_QUOTES = 8
 WORD_RE = re.compile(r"[a-z0-9]+(?:['’][a-z]+)?", re.IGNORECASE)
 COVERAGE_CITE = "COVERAGE"
+# A worked example for the model (ticket 10): the quote is word for word from Part D.
+QUOTED_EXAMPLE = (
+    'The policy says "we may recover our payment from them, and we return the deductible '
+    'to you from what we recover." [JVM-DOC-PA-18732-2026#part-d-coverage-for-damage-to-your-auto]'
+)
+PARAPHRASE_EXAMPLE = (
+    "The policy says the insured may recover the deductible from the other driver. "
+    "[JVM-DOC-PA-18732-2026#part-d-coverage-for-damage-to-your-auto]"
+)
 
 INSTRUCTIONS = f"""\
 You answer one question about one insurance claim for the people who handle it.
@@ -137,7 +146,11 @@ When you use policy wording, start the line with "The policy says", then quote t
 wording word for word in double quotation marks, copied exactly from the passage you
 cite, and cite that passage. Never paraphrase policy wording or add your own words to a
 quote; use ... for words you leave out. Keep evidence out of that line. Report what it
-says in general. Never say whether this loss, claim or damaged item is covered, excluded or
+says in general. These examples are for a passage you are not given; cite only yours.
+Right, the passage's own words in quotation marks:
+{QUOTED_EXAMPLE}
+Wrong, a paraphrase that changes who recovers what; never write a line like this:
+{PARAPHRASE_EXAMPLE} Never say whether this loss, claim or damaged item is covered, excluded or
 qualifies: a person decides that.
 Take a limit or deductible the coverage snapshot holds only from the snapshot:
 write "The dwelling limit is ..." or "The deductible is ..." and cite [{COVERAGE_CITE}].

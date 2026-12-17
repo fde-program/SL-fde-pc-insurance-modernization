@@ -135,6 +135,24 @@ def test_the_model_is_told_to_quote_word_for_word():
     assert "Never paraphrase policy wording" in INSTRUCTIONS
 
 
+def test_the_instructions_show_a_right_quote_and_a_wrong_paraphrase(app):
+    right = (
+        'The policy says "we may recover our payment from them, and we return the deductible '
+        f'to you from what we recover." [{PART_D}]'
+    )
+    wrong = f"{OTHER_DRIVER}. [{PART_D}]"
+    assert f"Right, the passage's own words in quotation marks:\n{right}\n" in INSTRUCTIONS
+    assert (
+        "Wrong, a paraphrase that changes who recovers what; never write a line like this:"
+        f"\n{wrong}" in INSTRUCTIONS
+    )
+    # The examples meet the rule they teach: the right one is shown, the wrong one isn't.
+    (shown,) = lines_for(app, right, AUTO)
+    assert shown.sources[0].source_id == PART_D
+    with pytest.raises(AnswerRejected, match="misquoted"):
+        lines_for(app, wrong, AUTO)
+
+
 @pytest.mark.parametrize(
     ("line", "code"),
     [

@@ -24,7 +24,9 @@ The checks are pattern rules. They catch a verdict, not a reworded meaning.
   short lead-in of up to 8 words, such as "The policy says". Otherwise the whole answer
   is rejected with reason `misquoted` and one of three rule codes: `not_quoted`,
   `quote_not_in_passage` or `words_outside_quote`. The labelled fallback is shown
-  instead. The model's instructions say so (`claim-question-v6`).
+  instead. The model's instructions say so (`claim-question-v6`), and since
+  `claim-question-v7` show one right quoted line from Part D and the wrong paraphrase
+  above, marked as one never to write.
 - Ticket 9's document amounts follow the same rule:
   `The policy document lists "A. Dwelling $365,000"`.
 - Under the listed passages, the page says: "Only the 5 closest passages are shown. If
