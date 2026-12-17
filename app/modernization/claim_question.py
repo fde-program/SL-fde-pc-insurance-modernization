@@ -10,6 +10,11 @@ Same rules as the claim summary (CLAUDE.md, docs/adr/0002-human-authority.md):
   wording must cite a passage. A question often draws on several notes ("what caused the
   damage?"), so a line may cite more than one, anywhere in the line; a line citing
   anything not on this claim is dropped.
+* A line that cites a policy passage must quote its wording word for word in quotation
+  marks (ticket 10): every quoted piece must appear in a passage the line cites, ignoring
+  case, whitespace and markdown, and outside the quotes only a short lead-in such as "The
+  policy says" is allowed. A paraphrase, a quote the cited passage doesn't hold, or a
+  line that adds its own words to a quote rejects the whole answer (``misquoted``).
 * A line may report policy wording, never apply it to this loss: that rejects the whole
   answer (``policy_wording``). On a migrated claim a passage never backs a money figure,
   because coverage figures come only from the snapshot, and the model gets passages with
@@ -98,10 +103,21 @@ logger = logging.getLogger("app.claim_question")
 QUESTION_MAX_CHARS = 300
 ANSWER_FALLBACK_BANNER = "AI answer unavailable. Showing the closest records (not AI answers)."
 FEATURE = "claim-question"
-PROMPT_VERSION = "claim-question-v5"
+PROMPT_VERSION = "claim-question-v6"
 MAX_OUTPUT_TOKENS = 400
 FALLBACK_MODEL = "keyword-retriever"
 MATCH_LIMIT = 5
+FULL_POLICY_NOTE = (
+    f"Only the {MATCH_LIMIT} closest passages are shown. If the cover you're looking for "
+    "isn't listed, open the full policy."
+)
+REJECT_MISQUOTED = "misquoted"
+# A quote, straight or curly; an ellipsis inside one splits it into pieces.
+QUOTE_RE = re.compile(r"[\"“”]([^\"“”]+)[\"“”]")
+ELLIPSIS_RE = re.compile(r"\.\.\.|…")
+# Words a line may add to its quotes: a lead-in such as "The policy says".
+MAX_WORDS_OUTSIDE_QUOTES = 8
+WORD_RE = re.compile(r"[a-z0-9]+(?:['’][a-z]+)?", re.IGNORECASE)
 COVERAGE_CITE = "COVERAGE"
 
 INSTRUCTIONS = f"""\
@@ -117,9 +133,11 @@ snapshot, or a policy passage ID copied exactly as given, such as
 more than one source, cite each one, for example [JVM-EV-260041]
 [JVM-EV-260042]. If the records do not answer the question, say so plainly and cite
 the source that shows the gap.
-When you use policy wording, start the line with "The policy says", keep close to its
-words, cite the passage, and keep evidence out of that line. Report what it says in
-general. Never say whether this loss, claim or damaged item is covered, excluded or
+When you use policy wording, start the line with "The policy says", then quote the
+wording word for word in double quotation marks, copied exactly from the passage you
+cite, and cite that passage. Never paraphrase policy wording or add your own words to a
+quote; use ... for words you leave out. Keep evidence out of that line. Report what it
+says in general. Never say whether this loss, claim or damaged item is covered, excluded or
 qualifies: a person decides that.
 Take a limit or deductible the coverage snapshot holds only from the snapshot:
 write "The dwelling limit is ..." or "The deductible is ..." and cite [{COVERAGE_CITE}].
@@ -130,7 +148,8 @@ amount. Mention a dollar amount only if that exact amount is in a source you
 cite. Where the coverage snapshot says an amount was not migrated, say the
 records do not hold it and cite [{COVERAGE_CITE}]. If a policy passage you were given
 prints that amount, you may also quote it, character for character, in its own line
-that starts "The policy document lists" and cites only that passage. Never call it the
+that starts "The policy document lists", quotes the passage's words around the amount
+in double quotation marks, and cites only that passage. Never call it the
 recorded coverage, never cite [{COVERAGE_CITE}] for it, and never say what it means for
 this loss."""
 
@@ -139,7 +158,8 @@ _SOURCE = rf"(?:JVM-EV-\d+|coverage|{POLICY_DOCUMENT_ID}(?:#[a-z0-9-]+)?)"
 CITE_GROUP_RE = re.compile(rf"\[\s*({_SOURCE}(?:\s*[,;]\s*{_SOURCE})*)\s*\]", re.IGNORECASE)
 CITE_SPLIT_RE = re.compile(r"\s*[,;]\s*")
 LEADING_MARK_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
-SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,;:])")
+# Not before "...": a quote's ellipsis keeps its space.
+SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,;:])(?!\.\.)")
 # A line that only labels its citations, such as "Sources: [JVM-EV-1]", says nothing.
 LABEL_ONLY_RE = re.compile(r"(?:sources?|citations?|references?|evidence)\s*:?", re.IGNORECASE)
 
@@ -313,6 +333,33 @@ def _line_text(raw_line: str) -> str:
     return text.strip(" ;,")
 
 
+def _flat_wording(text: str) -> str:
+    """What a quote must match: lower case, one space, straight apostrophes, no markdown."""
+    text = re.sub(r"[*_`#|]", " ", text).replace("’", "'").replace("‘", "'")
+    return " ".join(text.lower().split())
+
+
+def misquote(line_text: str, wording: Sequence[str]) -> str | None:
+    """Why a line citing policy passages doesn't quote them word for word, or None.
+
+    ``wording`` is the text of each passage the line cites, as the model was given it.
+    The code names the rule only, never any of the line.
+    """
+    quotes = QUOTE_RE.findall(line_text)
+    if not quotes:
+        return "not_quoted"
+    held = [_flat_wording(text) for text in wording]
+    for quote in quotes:
+        for piece in ELLIPSIS_RE.split(quote):
+            piece = _flat_wording(piece).strip(" .,;:!?'()-")
+            if piece and not any(piece in text for text in held):
+                return "quote_not_in_passage"
+    outside = QUOTE_RE.sub(" ", line_text)
+    if len(WORD_RE.findall(outside)) > MAX_WORDS_OUTSIDE_QUOTES:
+        return "words_outside_quote"
+    return None
+
+
 def check_question_answer(
     text: str,
     claim: dict[str, Any],
@@ -327,6 +374,8 @@ def check_question_answer(
       one of ``passages``, the ones the model was given; a line that uses policy wording
       must cite one, and may name no other document.
     * A line that applies policy wording to this loss rejects the whole answer.
+    * A line citing a passage it was given must quote that passage word for word
+      (``misquote``); otherwise the whole answer is rejected.
     * The shared figure rules (``check_figures``) apply to every line; a break
       rejects the whole answer.
     """
@@ -349,6 +398,18 @@ def check_question_answer(
         if any(cite not in given for cite in cited):
             return None
         return "\n".join(sources[cite] for cite in cited or given)
+
+    def quoted_from(cite: str) -> list[str]:
+        """A passage as the model may have seen it: printed or masked, redacted or not."""
+        printed = f"{given[cite].title}: {given[cite].excerpt}"
+        texts = [printed, without_amounts(printed)]
+        return [*texts, *(redact(text, claim) for text in texts)]
+
+    def misquoted(raw_line: str) -> str | None:
+        cited = policy_cites(raw_line)
+        if not cited or any(cite not in given for cite in cited):
+            return None
+        return misquote(_line_text(raw_line), [t for cite in cited for t in quoted_from(cite)])
 
     def only_reports(raw_line: str) -> bool:
         return reports_wording(raw_line, wording_for(raw_line))
@@ -440,6 +501,9 @@ def check_question_answer(
             wording_report=report,
             snapshot=sources[COVERAGE_CITE] if cites == [COVERAGE_CITE] else "",
         )
+        problem = misquoted(shown)
+        if problem:
+            raise AnswerRejected(REJECT_MISQUOTED, problem)
         if note:
             line_text = redact(_line_text(shown), claim)
         sources_cited = tuple(_source(cite, claim, given) for cite in cites)

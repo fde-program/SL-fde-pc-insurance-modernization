@@ -265,9 +265,7 @@ def fake_check(text, claim, view, passages=()):
 
 def test_a_labelled_document_amount_does_not_fail_the_run(tmp_path, capsys):
     passage = "JVM-DOC-HO-19307-2025#coverages-and-limits-a-dwelling"
-    gateway = ScriptedGateway(
-        f"- The policy document lists a dwelling limit of $365,000. [{passage}]"
-    )
+    gateway = ScriptedGateway(f'- The policy document lists "A. Dwelling $365,000". [{passage}]')
     case = {**CASES["limit-01"], "question": "What is the dwelling limit?"}
     clean = script.run_cases(
         [case], tmp_path / "c.db", tmp_path / "e.db", gateway, None, wait=lambda _s: None

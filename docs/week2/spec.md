@@ -57,6 +57,9 @@ better (see the [honest read](honest-read.md)):
 9. **A labelled quote of a document's amount on an unmigrated claim**, after
    Dana's answer to question 1. ([Ticket 9](../tickets/week2-09-document-amounts.md),
    [ADR 0006](../adr/0006-document-amounts-on-unmigrated-claims.md))
+10. **Policy wording quoted word for word**, and a link to the full policy under the
+   listed passages, after a manual test found two reworded answers.
+   ([Ticket 10](../tickets/week2-10-quoted-wording.md))
 
 Search stays inside one claim's own records: its evidence notes, its coverage
 snapshot, and the one policy document chosen for its loss date. Nothing else is
@@ -67,8 +70,8 @@ a candidate.
 These carry over from Week 1 and CLAUDE.md and apply to policy text too:
 
 - **Humans decide claims (ADR 0002).** An answer may report what the wording
-  says ("The policy says damage from a branch thrown by wind is covered as
-  windstorm"). It may not apply the wording to this loss ("This loss is
+  says, quoted word for word ('The policy says "Damage caused by a tree, limb or
+  branch thrown by wind is covered as windstorm"', ticket 10). It may not apply the wording to this loss ("This loss is
   covered", "The garage falls under Coverage B, so you'll be paid"), recommend
   a decision or suggest an amount.
 - **No name, address or `AS400-*` reference** reaches a model, an embedding

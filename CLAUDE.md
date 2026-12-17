@@ -25,6 +25,7 @@
 - Humans decide claims (docs/adr/0002). Model output never recommends approve, deny or an amount; it states uncertainty.
 - Policyholder name, address and AS400-* case references never go to a model or a log.
 - JVM-CL-250902's coverage record holds no dwelling limit: say plainly the records don't hold it, and never fill it in or cite [COVERAGE] for a figure. An amount its policy document prints may be quoted exactly, only with the app's label "from policy document <ID>, <passage>: not the recorded coverage; an adjuster checks it before use" and the passage link, never as coverage or a decision (docs/adr/0006).
+- An answer line citing a policy passage quotes it word for word in quotation marks, and the quote must be in that passage (ticket 10).
 - Every summary line cites its evidence number; coverage lines cite the coverage snapshot, and 'missing' lines with no evidence cite the evidence register.
 - With no FDE gateway key, the labeled local fallback runs. Tests never need a key and never load `.env`.
 - Bedrock calls go through the FDE gateway. Its key (`FDE_GATEWAY_KEY`) lives only in the git-ignored `.env`, which only `run.py` and `scripts/embed_claims.py` load. Never open or print `.env`, and never put the key in a commit, a log or a chat.

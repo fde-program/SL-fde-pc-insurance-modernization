@@ -4,6 +4,8 @@ Part of the [Week 2 spec](../week2/spec.md). Decision:
 [ADR 0006](../adr/0006-document-amounts-on-unmigrated-claims.md), from Dana's answer to
 open question 1 (email, 2026-12-15, 6:30 PM, settled with Tomás). Supersedes the
 document-figure part of [ticket 5](week2-05-unmigrated-coverage.md).
+Since [ticket 10](week2-10-quoted-wording.md), the line also quotes the passage's words
+word for word: `The policy document lists "A. Dwelling $365,000"`.
 
 **Story.** As an adjuster on an old claim whose limit wasn't migrated, I want to see the
 amount the policy document on file prints, clearly marked as the document's and linked to

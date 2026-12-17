@@ -9,6 +9,7 @@ import html
 import re
 
 import pytest
+from markupsafe import escape
 
 from app.domain import ROLE_PERMISSIONS, Permission, Role
 from app.legacy.coverage import coverage_view
@@ -36,7 +37,10 @@ SMOKE = f"{DOCUMENT}#oregon-amendatory-endorsement"
 DWELLING_LIMIT = f"{DOCUMENT}#coverages-and-limits-a-dwelling"
 PAGE = f"/claims/{CLAIM}/documents/{DOCUMENT}"
 QUESTION = "Is damage from a branch thrown by wind covered?"
-BRANCH = "The policy says damage from a branch thrown by wind is covered as windstorm"
+BRANCH = (
+    'The policy says "Damage caused by a tree, limb or branch thrown by wind is covered as '
+    'windstorm"'
+)
 NOTE = "- A branch was seen on the garage roof. [JVM-EV-260042]"
 
 
@@ -78,7 +82,7 @@ def test_policy_lines_link_to_the_exact_passage(client, app):
     app.state.model_gateway = gateway
     section = answer_section(ask(client, QUESTION).text)
     assert ANSWER_FALLBACK_BANNER not in section
-    (line,) = re.findall(rf"<li>{BRANCH}\..*?</li>", section)
+    (line,) = re.findall(rf"<li>{re.escape(str(escape(BRANCH)))}\..*?</li>", section)
     assert f'href="/claims/{CLAIM}/documents/{PERILS}"' in line
     assert f"{DOCUMENT}, Section I: Perils insured against" in line
     assert 'href="#JVM-EV-260042"' in section
@@ -142,17 +146,30 @@ def test_a_passage_the_model_was_not_given_cannot_be_cited(app):
     ("line", "cite"),
     [
         (BRANCH, PERILS),
-        ("The policy says that a branch thrown by wind is covered as windstorm", PERILS),
-        ("The policy says flood is not covered", EXCLUSIONS),
-        ("The policy covers other structures, such as a detached garage or shed", COVERAGE_B),
-        ("Coverage B includes structures such as a detached garage or shed", COVERAGE_B),
-        ("The policy says you must give notice within 60 days after the loss", DUTIES),
         (
-            "The policy says roof surfaces more than 15 years old are settled at actual cash value",
+            'The policy says that "a tree, limb or branch thrown by wind is covered as windstorm"',
+            PERILS,
+        ),
+        (
+            'The policy says "We do not insure loss caused by: ... Flood, surface water, waves '
+            'or tidal water"',
+            EXCLUSIONS,
+        ),
+        (
+            'The policy covers "structures on the residence premises set apart from the '
+            'dwelling by clear space, such as a detached garage or shed"',
+            COVERAGE_B,
+        ),
+        ('The policy says to "give us notice within 60 days after the loss"', DUTIES),
+        (
+            'The policy says "Roof surfaces more than 15 years old on the date of loss are '
+            'settled at actual cash value"',
             SETTLEMENT,
         ),
-        ("The policy says wildfire smoke damage to the dwelling is covered", SMOKE),
-        ("The policy does not say whether the garage is covered", PERILS),
+        (
+            'The policy says "Wildfire smoke damage to the dwelling is covered under Coverage A"',
+            SMOKE,
+        ),
     ],
 )
 def test_lines_that_report_the_wording_are_shown(app, line, cite):

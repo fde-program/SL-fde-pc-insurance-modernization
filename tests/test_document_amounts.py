@@ -11,6 +11,7 @@ Every model here is a fake; no key, no network, no ``.env``.
 from __future__ import annotations
 
 import pytest
+from markupsafe import escape
 
 from app.modernization.claim_question import ANSWER_FALLBACK_BANNER, DOCUMENT_AMOUNT_NOTE
 from app.modernization.claim_search import printed_amounts
@@ -25,7 +26,8 @@ DOCUMENT = "JVM-DOC-HO-19307-2025"
 DWELLING = f"{DOCUMENT}#coverages-and-limits-a-dwelling"
 DEDUCTIBLE = f"{DOCUMENT}#deductibles-all-perils"
 EXCLUSIONS = f"{DOCUMENT}#section-i-exclusions"
-QUOTE = "The policy document lists a dwelling limit of $365,000"
+# Since ticket 10 the passage's words are quoted as printed, table bars aside.
+QUOTE = 'The policy document lists "A. Dwelling $365,000"'
 LABEL = DOCUMENT_AMOUNT_NOTE.format(document=DOCUMENT, passage="Coverages and limits: A. Dwelling")
 NOT_HELD = "The records here do not hold it."
 
@@ -50,8 +52,8 @@ def test_the_label_says_where_it_comes_from_and_what_it_is_not():
     ("line", "cite", "passage"),
     [
         (QUOTE, DWELLING, "Coverages and limits: A. Dwelling"),
-        ("The policy document lists $365,000 for A. Dwelling", DWELLING, None),
-        ("The policy document lists an all perils deductible of $1,500", DEDUCTIBLE, None),
+        ('The policy document lists "A. Dwelling" at "$365,000"', DWELLING, None),
+        ('The policy document lists "All perils: $1,500"', DEDUCTIBLE, None),
     ],
 )
 def test_an_exact_quote_is_shown_with_its_label_and_passage(app, line, cite, passage):
@@ -70,7 +72,7 @@ def test_on_the_page_the_coverage_record_still_says_not_migrated(client, app):
     page = ask(client, "What is the dwelling limit?", UNMIGRATED).text
     said = said_section(page)
     assert ANSWER_FALLBACK_BANNER not in said
-    assert f"{QUOTE}. <strong" in said
+    assert f"{escape(QUOTE)}. <strong" in said
     assert f"({LABEL})" in said
     assert f'href="/claims/{UNMIGRATED}/documents/{DWELLING}"' in said
     # The records gap is still stated, citing the snapshot, with no number.

@@ -18,6 +18,7 @@ from app.legacy.coverage import coverage_view
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import (
     ANSWER_FALLBACK_BANNER,
+    FULL_POLICY_NOTE,
     QUESTION_MAX_CHARS,
     answer_question,
     clean_question,
@@ -210,6 +211,7 @@ def render_claim_page(request: Request, claim_number: str, **extra):
             document_choice=document_choice,
             summary_banner=FALLBACK_BANNER,
             answer_banner=ANSWER_FALLBACK_BANNER,
+            full_policy_note=FULL_POLICY_NOTE,
             search_banner=SEARCH_FALLBACK_BANNER,
             question_max_chars=QUESTION_MAX_CHARS,
             transitions=transitions,

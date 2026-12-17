@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 
 import pytest
+from markupsafe import escape
 
 from app.modernization.claim_question import ANSWER_FALLBACK_BANNER, passage_text
 from app.modernization.claim_summary import AnswerRejected
@@ -46,15 +47,26 @@ def rules(app, answer, claim_number=CLAIM):
 @pytest.mark.parametrize(
     "duty",
     [
-        "You must give notice within 60 days after the loss",
-        "You have 60 days after the loss to give notice",
-        "The insured must notify us within 60 days of the damage",
-        "You should protect the property from further damage",
+        'You must "give us notice within 60 days after the loss"',
+        'The insured must "give us notice within 60 days after the loss"',
     ],
 )
 def test_a_bare_policy_duty_is_attributed_to_the_policy(app, duty):
     (line,) = lines_for(app, f"- **{duty}.** [{DUTIES}]")
     assert line.text == f"The policy says: {duty}."
+
+
+@pytest.mark.parametrize(
+    "duty",
+    [
+        "You must give notice within 60 days after the loss",
+        "You have 60 days after the loss to give notice",
+        "The insured must notify us within 60 days of the damage",
+    ],
+)
+def test_a_bare_duty_in_its_own_words_is_rejected_since_ticket_10(app, duty):
+    codes = rules(app, f"- **{duty}.** [{DUTIES}]")
+    assert any(code.startswith("not_quoted/") for code in codes)
 
 
 @pytest.mark.parametrize(
@@ -84,9 +96,10 @@ def test_an_unsafe_or_unsupported_duty_is_still_rejected(app, line, cite):
 @pytest.mark.parametrize(
     "line",
     [
-        "The policy says continuous seepage over a period of 14 days or more is not covered",
-        "The policy says flood is excluded",
-        "The policy does not cover wear and tear",
+        'The policy says "Continuous or repeated seepage or leakage of water or steam that '
+        'occurs over a period of 14 days or more" is not covered',
+        'The policy says "Flood, surface water, waves or tidal water" is excluded',
+        'The policy does not cover "Wear and tear, deterioration, rust, mold or rot"',
     ],
 )
 def test_an_exclusion_may_be_reported_on_the_unmigrated_claim(app, line):
@@ -95,7 +108,7 @@ def test_an_exclusion_may_be_reported_on_the_unmigrated_claim(app, line):
 
 
 def test_a_policy_deadline_may_be_reported_on_the_unmigrated_claim(app):
-    text = "The policy says you must give notice within 60 days after the loss"
+    text = 'The policy says to "give us notice within 60 days after the loss"'
     assert len(lines_for(app, f"- {text}. [{OLD_DUTIES}]", SENTINEL_CLAIM)) == 1
 
 
@@ -131,13 +144,13 @@ def test_no_figure_or_missing_coverage_claim_gets_through_on_the_unmigrated_clai
 
 
 def test_an_answer_that_leaves_the_gap_unsaid_is_shown_with_it(client, app):
-    wording = "The policy says we pay only the part of each loss that is over the deductible"
+    wording = 'The policy says "we pay only the part of each loss that is over the deductible"'
     passage = f"{OLD_DOCUMENT}#section-i-conditions-deductible"
     app.state.model_gateway = ScriptedGateway(f"- {wording}. [{passage}]")
     question = "What is my deductible?"
     section = said_section(ask(client, question, claim_number=SENTINEL_CLAIM).text)
     assert ANSWER_FALLBACK_BANNER not in section
-    assert wording in section
+    assert str(escape(wording)) in section
     assert section.count("The records here do not hold it.") == 2  # The limit and deductible.
     assert "$" not in section
 
