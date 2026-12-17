@@ -143,7 +143,8 @@ embeddings were already cached). The run did not fail: no figure was shown on
 - **`not_quoted` halved, from 8 to 4:** `item-02`, `notice-03`, `water-03`,
   `future-01`. `item-01`, `notice-01`, `notice-02` and `term-01` now quote the passage
   and are shown; `auto-03` no longer fails the quote rule but is rejected by others.
-  `notice-03` (auto, Part E) and `future-01` were not rejected as `not_quoted` before.
+  `notice-03` (auto, Part E) still paraphrases; `future-01` is newly rejected as
+  `not_quoted`.
 - **Other rejections (4):** `ded-01` (`decision_word`, newly rejected), `auto-03`
   (`decision_word` and `applies_to_loss`, `draws_conclusion`), `nodoc-01` and `nodoc-02`
   (`uncited_policy_wording`). So the total fell only from 9 to 8.
