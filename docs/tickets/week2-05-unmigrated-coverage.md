@@ -1,5 +1,14 @@
 # 5. No limits or deductibles from documents on unmigrated claims
 
+> **Superseded in part by [ticket 9](week2-09-document-amounts.md)**
+> ([ADR 0006](../adr/0006-document-amounts-on-unmigrated-claims.md)). Dana answered open
+> question 1 on 2026-12-15: an amount the document prints may now be quoted exactly,
+> labelled as the document's and linked to its passage. So the first two bullets no
+> longer hold: the document is no longer left out or masked for these claims. The first
+> three "Done when" items now apply to what the app says itself, not to a labelled quote
+> or the wording listed under it. The coverage record still says "not migrated" with no
+> number, any other figure is still rejected, and the rest of this ticket stands.
+
 Part of the [Week 2 spec](../week2/spec.md). Background:
 [Week 2 honest read](../week2/honest-read.md), section 5. Depends on
 [tickets 1](week2-01-policy-passages.md) and [2](week2-02-document-for-claim.md).

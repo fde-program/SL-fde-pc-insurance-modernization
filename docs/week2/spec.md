@@ -53,6 +53,9 @@ better (see the [honest read](honest-read.md)):
    ([Ticket 7](../tickets/week2-07-caller-cases.md))
 8. **A short data findings note for Dana** with her open questions.
    ([Ticket 8](../tickets/week2-08-data-findings-note.md))
+9. **A labelled quote of a document's amount on an unmigrated claim**, after
+   Dana's answer to question 1. ([Ticket 9](../tickets/week2-09-document-amounts.md),
+   [ADR 0006](../adr/0006-document-amounts-on-unmigrated-claims.md))
 
 Search stays inside one claim's own records: its evidence notes, its coverage
 snapshot, and the one policy document chosen for its loss date. Nothing else is
@@ -71,8 +74,9 @@ These carry over from Week 1 and CLAUDE.md and apply to policy text too:
   call or a log. The question text and answers are never logged.
 - **Coverage numbers come only from `app/legacy/coverage.py`.** A
   generation-1 `0` means "not migrated, check Polaris", never $0.
-- **Never quote a dwelling limit for `JVM-CL-250902`.** Say plainly that the
-  records don't hold it.
+- **`JVM-CL-250902`'s records don't hold its dwelling limit.** Say so plainly,
+  and never fill it in. Since ticket 9, an amount its policy document prints may
+  be quoted exactly, labelled as the document's and not the recorded coverage.
 - **Every line cites its source**, and a citation must point to something
   belonging to this claim: its evidence, its coverage snapshot, or a passage in
   its chosen policy document.
@@ -159,7 +163,7 @@ Ticket 8 goes to Dana this week, since tickets 2 and 5 depend on her answers.
 | Right document for the loss date | 100% of document-choice cases | Ticket 2 tests and the document-choice cases in ticket 7 |
 | Results from another policy | Zero, ever | Ticket 6 test, run on every build |
 | Caller-worded questions answered from the right passage | Report per case; review every miss. Aim for at least 20 of 25 with a key. | Ticket 7 report, run with and without a key |
-| Coverage figures shown for unmigrated claims | Zero | Ticket 5 tests on `JVM-CL-250902` |
+| Coverage figures shown for unmigrated claims | Zero, other than a document's own amount under ticket 9's label | Ticket 5 and 9 tests on `JVM-CL-250902` |
 | Name or address in model input, embedding input or logs | Zero | Ticket 1 tests scan every passage and every log line |
 | Embedding calls when the corpus hasn't changed | Zero | Ticket 3 test with a counting fake |
 | Cost | Building the index: the corpus is about 170,000 words (roughly 250,000 tokens), a few cents at most; per question: one short embedding call | `cost_usd` on the log line; prices confirmed on the live Bedrock pricing page |
@@ -183,7 +187,8 @@ These come from the [honest read](honest-read.md) and go to Dana in ticket 8:
 
 1. **`JVM-CL-250902`:** does the policy document count as the "archived
    Polaris form" for the missing dwelling limit, or does the rule "never quote
-   it" stand? Until Dana answers, the rule stands (ticket 5).
+   it" stand? Answered 2026-12-15: quote it only exactly, labelled as the
+   document's (ticket 9, ADR 0006).
 2. **The three 2027 amendments:** scheduled changes or bad dates? Until we
    know, they are never chosen (ticket 2).
 3. **When Polaris and the documents disagree, which wins?** `JVM-HO-19307` is

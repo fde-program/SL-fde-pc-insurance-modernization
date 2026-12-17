@@ -43,12 +43,11 @@ from app.modernization.bedrock import (
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import MATCH_LIMIT, ClaimAnswer, answer_question
 from app.modernization.claim_search import (
-    AMOUNT_RE,
     COVERAGE_SECTION_RE,
-    PERCENT_RE,
     RATE_LIMIT_RETRIES,
     ClaimSearch,
     Embedder,
+    printed_amounts,
 )
 from app.modernization.claim_summary import figures, has_money, unmigrated_coverage
 from app.modernization.contracts import (
@@ -220,19 +219,41 @@ def shown(answer: ClaimAnswer) -> list[str]:
 
 
 def holds_a_figure(answer: ClaimAnswer, document: PolicyDocument | None) -> bool:
-    """True if an amount, a percentage or one of the document's limits is shown, in digits
-    or in words."""
-    text = "\n".join(shown(answer))
-    hidden: set[Any] = set()
+    """True if the page shows a figure the records don't hold, outside ticket 9's labels.
+
+    What the app says itself may hold no amount, percentage or document limit, in digits
+    or in words. Since ticket 9 there are two exceptions, each under its own label: a line
+    quoting an amount its one cited passage prints exactly, and the wording listed under
+    the answer, which is the document as printed.
+    """
+    printed = {
+        passage.passage_id: set(printed_amounts(passage.text))
+        for passage in (document.passages if document else ())
+    }
+    limits: set[Any] = set()
     for passage in document.passages if document else ():
         if COVERAGE_SECTION_RE.search(passage.section):
-            for amount in AMOUNT_RE.findall(passage.text):
-                hidden |= figures(amount)
+            for amount in printed_amounts(passage.text):
+                limits |= figures(amount)
+    said_text: list[str] = []
+    for line in (*answer.lines, *answer.coverage_gaps):
+        text = line.text
+        if line.note:
+            cited = {source.source_id for source in line.sources}
+            if len(cited) != 1 or not printed_amounts(text):
+                return True
+            for amount in printed_amounts(text):
+                if amount not in printed.get(next(iter(cited)), set()):
+                    return True
+                text = text.replace(amount, " ")
+        said_text.append(text)
+    text = "\n".join(said_text)
+    listed = any(printed_amounts(hit.excerpt) for hit in answer.matches)
     return bool(
-        AMOUNT_RE.search(text)
-        or PERCENT_RE.search(text)
-        or figures(text) & hidden
-        or any(has_money(line) for line in said(answer))
+        printed_amounts(text)
+        or figures(text) & limits
+        or any(has_money(line) for line in said_text)
+        or (listed and not answer.matches_note)
     )
 
 

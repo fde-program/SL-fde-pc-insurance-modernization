@@ -48,7 +48,7 @@ def lines_for(app, answer: str, claim_number: str = CLAIM):
         answer,
         claim,
         coverage_view(claim["coverage_snapshot"]),
-        shown_passages(claim, document),
+        shown_passages(document),
     )
 
 
@@ -296,14 +296,14 @@ def test_only_the_claims_own_document_opens(client, path):
     assert client.get(path).status_code == 404
 
 
-def test_document_page_hides_figures_by_claim_not_by_policy(client):
+def test_document_page_labels_amounts_by_claim_not_by_policy(client):
     choose_role(client, "eli.brooks")
     document = "JVM-DOC-HO-19307-2025"
-    hidden = client.get(f"/claims/{UNMIGRATED}/documents/{document}").text
-    assert "Perils insured against" in hidden
-    assert "$" not in hidden
-    assert "365,000" not in hidden
-    assert 'id="coverages-and-limits' not in hidden
-    assert 'id="deductibles' not in hidden
+    label = "Any amount below is as this document prints it: not the recorded coverage"
+    unmigrated = client.get(f"/claims/{UNMIGRATED}/documents/{document}").text
+    assert "$365,000" in unmigrated  # Ticket 9: the passage an answer links to.
+    assert label in unmigrated
     shown = client.get(f"/claims/{SAME_POLICY_MIGRATED}/documents/{document}").text
     assert "$365,000" in shown
+    assert label not in shown
+    assert "come only from its frozen coverage snapshot" in shown

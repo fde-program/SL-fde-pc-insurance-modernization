@@ -1,4 +1,10 @@
-"""No limit or deductible from a document on an unmigrated claim (ticket week2-05).
+"""No limit or deductible on an unmigrated claim but a labelled document quote (ticket week2-05).
+
+Ticket 9 (docs/adr/0006-document-amounts-on-unmigrated-claims.md) replaced ticket 5's
+document-figure part: the wording is now searched and shown as printed, and an answer may
+quote an amount from it under a label (tests/test_document_amounts.py). What stays is
+here: the coverage record says not migrated with no number, nothing the app says holds a
+figure, and any figure not quoted exactly from its one cited passage is rejected.
 
 Every model here is a fake; no key, no network, no ``.env``.
 """
@@ -11,10 +17,10 @@ import pytest
 
 from app.legacy.coverage import coverage_view
 from app.modernization.claim_question import ANSWER_FALLBACK_BANNER, check_question_answer
-from app.modernization.claim_search import AMOUNT_MASK, _candidates
+from app.modernization.claim_search import _candidates
 from app.modernization.claim_summary import AnswerRejected, check_model_answer
 from app.modernization.policy_documents import policy_documents
-from tests.test_claim_question import ScriptedGateway, answer_section, ask
+from tests.test_claim_question import ScriptedGateway, answer_section, ask, said_section
 
 UNMIGRATED = "JVM-CL-250902"
 SAME_POLICY_MIGRATED = "JVM-CL-260016"
@@ -24,11 +30,12 @@ DWELLING_PASSAGE = f"{DOCUMENT}#coverages-and-limits-a-dwelling"
 QUESTIONS = ("What is the dwelling limit?", "How much is the house insured for?")
 NOT_HELD = "The records here do not hold it."
 FIGURE_RE = re.compile(r"\$|\d,\d{3}|365000|365k|\d\s?%", re.IGNORECASE)
-GEN1 = {"schemaVersion": 1, "covLines": [{"cd": "DWEL", "lim": 0}], "dedAmt": 0}
+# None of these is a labelled quote: no report lead, not as printed, or not that passage.
 DOCUMENT_ANSWERS = (
     f"- The dwelling limit is $365,000. [{DWELLING_PASSAGE}]",
     f"- The house is insured for 365,000. [{DWELLING_PASSAGE}]",
     f"- It is listed at $365,000. [{DWELLING_PASSAGE}]",
+    f"- The policy document lists a dwelling limit of 365,000. [{DWELLING_PASSAGE}]",
     f"- The figure is 365k, per {DOCUMENT}. [JVM-EV-250163]",
     "- The dwelling limit is $365,000. [COVERAGE]",
     "- It is listed at three hundred sixty-five thousand dollars. [JVM-EV-250163]",
@@ -36,8 +43,8 @@ DOCUMENT_ANSWERS = (
 
 
 def answered(page_text: str) -> str:
-    """The answer alone: the passage IDs and the question box hold digits of their own."""
-    section = answer_section(page_text)
+    """What the app says: not the question box, nor the wording listed under the answer."""
+    section = said_section(page_text)
     return section[section.index('class="question-answer"') :]
 
 
@@ -71,7 +78,8 @@ def test_with_a_model_the_answer_says_the_records_do_not_hold_it(client, app, qu
     assert not FIGURE_RE.search(shown)
     (request,) = gateway.questions
     assert NOT_HELD in request.input_text
-    assert not FIGURE_RE.search(request.input_text)
+    snapshot = request.input_text.split("Coverage snapshot:")[1].split("Question:")[0]
+    assert not FIGURE_RE.search(snapshot)
 
 
 @pytest.mark.parametrize("question", QUESTIONS)
@@ -97,51 +105,29 @@ def test_one_document_figure_rejects_the_whole_answer(app):
         )
 
 
-def test_the_fallback_shows_no_coverage_table_or_deductible_passage(client):
+def test_the_fallback_says_no_figure_and_labels_the_wording_it_lists(client):
     question = "dwelling limit coverage deductible deductibles perils other structures"
-    shown = answered(ask(client, question, UNMIGRATED).text)
-    assert f"{DOCUMENT}#" in shown  # Other wording is still found.
-    assert f"{DOCUMENT}#coverages-and-limits" not in shown
-    assert f"{DOCUMENT}#deductibles" not in shown
+    page = ask(client, question, UNMIGRATED).text
+    shown = answered(page)
+    assert ANSWER_FALLBACK_BANNER in shown
+    assert NOT_HELD in shown
     assert not FIGURE_RE.search(shown)
+    listed = page.split("<h3>Closest", 1)[1].split("</section>", 1)[0]
+    assert f"{DOCUMENT}#coverages-and-limits" in listed
+    assert f"Any amount in this wording is as policy document {DOCUMENT} prints it" in listed
 
 
-def test_only_the_two_figure_sections_are_left_out(app):
+def test_an_unmigrated_claim_searches_every_passage_as_printed(app):
     candidates = _candidates(app.state.repositories.get_claim(UNMIGRATED))
-    found = {c.hit.passage_id for c in candidates if c.hit.passage_id}
-    assert found == {
-        p.passage_id
-        for p in document(DOCUMENT).passages
-        if p.section not in {"Coverages and limits", "Deductibles"}
-    }
+    found = {c.hit.passage_id: c.embed_text for c in candidates if c.hit.passage_id}
+    assert found == {p.passage_id: p.text for p in document(DOCUMENT).passages}
 
 
-@pytest.mark.parametrize(
-    "snapshot",
-    [
-        GEN1,
-        {**GEN1, "dedAmt": 150_000},
-        {**GEN1, "covLines": [{"cd": "DWEL", "lim": 36_500_000}]},
-    ],
-    ids=["both", "limit-only", "deductible-only"],
-)
-def test_endorsement_schedules_and_percentages_are_left_out_too(snapshot):
-    # This policy has a water backup limit in its schedule and an earthquake deductible of 10%.
-    chosen = document("JVM-DOC-HO-30682-2023")
-    assert any("Water backup limit: $" in p.text for p in chosen.passages)
-    assert any("10% of the Coverage A limit" in p.text for p in chosen.passages)
-    claim = {
-        "policy_number": chosen.policy_number,
-        "incident_date": chosen.term_start.isoformat(),
-        "coverage_snapshot": snapshot,
-        "evidence": [],
-    }
-    candidates = _candidates(claim)
-    text = "\n".join(f"{c.embed_text}\n{c.word_text}\n{c.hit.excerpt}" for c in candidates)
-    assert "Earthquake:" in text
-    assert "Water backup limit" not in text
-    assert AMOUNT_MASK in text
-    assert not FIGURE_RE.search(text)
+def test_the_summary_still_rejects_any_document_figure(app):
+    claim = app.state.repositories.get_claim(UNMIGRATED)
+    quoted = f"- The policy document lists a dwelling limit of $365,000. [{DWELLING_PASSAGE}]"
+    with pytest.raises(AnswerRejected):
+        check_model_answer(f"ABOUT:\n{quoted}", claim)
 
 
 def test_a_migrated_claim_keeps_its_snapshot_figures_and_wording(client, app):
@@ -166,7 +152,7 @@ def test_the_same_policy_with_a_modern_snapshot_is_not_restricted(client, app):
     claims = [app.state.repositories.get_claim(n) for n in (UNMIGRATED, SAME_POLICY_MIGRATED)]
     assert claims[0]["policy_number"] == claims[1]["policy_number"]
 
-    shown = answered(ask(client, QUESTIONS[0], SAME_POLICY_MIGRATED).text)  # No key.
+    shown = answer_section(ask(client, QUESTIONS[0], SAME_POLICY_MIGRATED).text)  # No key.
     assert DWELLING_PASSAGE in shown
     assert NOT_HELD not in shown
 

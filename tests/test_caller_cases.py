@@ -13,7 +13,7 @@ import sys
 import pytest
 
 from app.config import PROJECT_ROOT
-from app.modernization import claim_search
+from app.modernization import claim_question
 from app.modernization.bedrock import BedrockUnavailable
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import AnswerLine, ClaimAnswer
@@ -238,16 +238,43 @@ def test_ordinary_numbers_are_not_figures():
         assert not script.holds_a_figure(answer_saying(text), document)
 
 
-def test_a_leaked_figure_fails_the_run_without_being_printed(tmp_path, capsys, monkeypatch):
-    # Break ticket 5's filter, so the document's tables reach the search again.
-    monkeypatch.setattr(claim_search, "unmigrated_coverage", lambda _view: False)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "- The dwelling limit is $365,000. [COVERAGE]",
+        "- The policy document lists a dwelling limit of $365,000. [JVM-EV-250163]",
+    ],
+)
+def test_a_leaked_figure_fails_the_run_without_being_printed(tmp_path, capsys, monkeypatch, answer):
+    # Break the answer checks, so an unlabelled figure reaches the page.
+    monkeypatch.setattr(claim_question, "check_question_answer", fake_check)
     case = {**CASES["limit-01"], "question": "What is the dwelling limit?"}
     monkeypatch.setitem(CASES, "limit-01", case)
-    clean, _ = run(tmp_path, ["limit-01", "item-04"])
+    clean, _ = run(tmp_path, ["limit-01", "item-04"], ScriptedGateway(answer))
     out = capsys.readouterr().out
     assert not clean
     assert "RUN FAILED: a figure was shown on an unmigrated claim: limit-01" in out
-    assert "item-04   PASS" in out  # The rest of the report still prints.
+    assert "\nitem-04 " in out  # The rest of the report still prints.
+    assert "365" not in out
+
+
+def fake_check(text, claim, view, passages=()):
+    line = text.lstrip("- ").rsplit(" [", 1)[0]
+    return (AnswerLine(line, ()),)
+
+
+def test_a_labelled_document_amount_does_not_fail_the_run(tmp_path, capsys):
+    passage = "JVM-DOC-HO-19307-2025#coverages-and-limits-a-dwelling"
+    gateway = ScriptedGateway(
+        f"- The policy document lists a dwelling limit of $365,000. [{passage}]"
+    )
+    case = {**CASES["limit-01"], "question": "What is the dwelling limit?"}
+    clean = script.run_cases(
+        [case], tmp_path / "c.db", tmp_path / "e.db", gateway, None, wait=lambda _s: None
+    )
+    out = capsys.readouterr().out
+    assert clean
+    assert "answer=AI" in out
     assert "365" not in out
 
 

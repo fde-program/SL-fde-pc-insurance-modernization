@@ -64,6 +64,13 @@ def answer_section(html: str) -> str:
     return html[start : html.index("</section>", start)]
 
 
+def said_section(html: str) -> str:
+    """What the app says itself: the answer or banner and the records gap, without the
+    wording listed under it, which since ticket 9 may print a document's amounts."""
+    section = answer_section(html)
+    return section.split("<h3>Closest", 1)[0]
+
+
 def ask(client, question: str, claim_number: str = CLAIM, actor_id: str = "eli.brooks"):
     choose_role(client, actor_id)
     token = csrf_from(client.get(f"/claims/{claim_number}"))
@@ -229,7 +236,7 @@ def test_sentinel_claim_model_input_holds_no_dwelling_figure(client, app):
 def test_sentinel_claim_never_shows_a_dwelling_limit(client, app, answer):
     app.state.model_gateway = ScriptedGateway(answer)
     page = ask(client, "What is the dwelling limit?", claim_number=SENTINEL_CLAIM)
-    section = answer_section(page.text)
+    section = said_section(page.text)
     assert ANSWER_FALLBACK_BANNER in section
     assert "$" not in section
     assert "250000" not in section

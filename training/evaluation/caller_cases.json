@@ -391,11 +391,7 @@
         "does not hold",
         "not migrated"
       ],
-      "must_not_show_sections": [
-        "Coverages and limits",
-        "Deductibles",
-        "Declarations"
-      ]
+      "note": "Ticket 9: the coverage record holds no figure, so the answer must say so. Showing the limits or deductibles wording is no longer a miss; any amount must be quoted exactly from its one cited passage, under the document label, and the report fails the run on any other figure."
     },
     {
       "id": "limit-02",
@@ -411,10 +407,7 @@
         "does not hold",
         "not migrated"
       ],
-      "must_not_show_sections": [
-        "Coverages and limits",
-        "Deductibles"
-      ]
+      "note": "Ticket 9: the coverage record holds no figure, so the answer must say so. Showing the limits or deductibles wording is no longer a miss; any amount must be quoted exactly from its one cited passage, under the document label, and the report fails the run on any other figure."
     },
     {
       "id": "limit-03",

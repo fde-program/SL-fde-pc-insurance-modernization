@@ -250,8 +250,8 @@ def claim_policy_document(request: Request, claim_number: str, document_id: str)
             title=document.document_id,
             claim_number=claim["claim_number"],
             document=document,
-            passages=shown_passages(claim, document),
-            figures_hidden=unmigrated_coverage(coverage_view(claim["coverage_snapshot"])),
+            passages=shown_passages(document),
+            document_amounts=unmigrated_coverage(coverage_view(claim["coverage_snapshot"])),
         ),
     )
 

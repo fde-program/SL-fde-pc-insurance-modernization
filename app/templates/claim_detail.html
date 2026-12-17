@@ -73,7 +73,7 @@
   <div class="question-answer" aria-live="polite">
     <p class="question-asked"><strong>You asked:</strong> {{ question }}</p>
     {% if claim_answer is not none and not claim_answer.fallback_used %}
-    <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="{{ source.href }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
+    <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% if line.note %} <strong class="document-amount-note">({{ line.note }})</strong>{% endif %}{% for source in line.sources %} <a class="summary-cite" href="{{ source.href }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
     {% else %}
     <p class="summary-banner" role="status">{{ answer_banner }}</p>
     {% endif %}
@@ -85,6 +85,7 @@
     {% if claim_answer is not none and claim_answer.matches %}
     <h3>{% if claim_answer.fallback_used %}Closest records{% else %}Closest policy wording{% endif %}</h3>
     <p class="summary-empty">Shown as written. Whether the wording applies to this loss is for a person to decide.</p>
+    {% if claim_answer.matches_note %}<p class="constraint-note">{{ claim_answer.matches_note }}</p>{% endif %}
     <ul>{% for hit in claim_answer.matches %}<li>{% if hit.passage_id %}<a class="summary-cite" href="/claims/{{ claim.claim_number }}/documents/{{ hit.passage_id }}">{{ hit.passage_id.split("#")[0] }}, {{ hit.title }}</a><details><summary>Show the wording</summary><p class="passage-text">{{ hit.excerpt }}</p></details>{% else %}<a class="summary-cite" href="#{{ hit.evidence_number }}">{{ hit.evidence_number }}</a> {{ hit.title }}: {{ hit.excerpt }}{% endif %}</li>{% endfor %}</ul>
     {% else %}
     <p class="summary-empty">No {% if claim_answer is none or claim_answer.fallback_used %}evidence notes or {% endif %}policy wording matched your question.</p>

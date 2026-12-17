@@ -54,8 +54,8 @@ the documents and Polaris disagree.
 ## What we need from you
 
 1. **`JVM-CL-250902`:** does the policy document count as the archived Polaris
-   form for the missing limit, or does "never quote it" stand? Until you
-   decide, it stands.
+   form for the missing limit, or does "never quote it" stand? Answered
+   2026-12-15: see [Your answers](#your-answers).
 2. **The three 2027 amendments:** scheduled changes or wrong dates? Who can
    confirm with the document store? Until then we never use them.
 3. **When Polaris and the documents disagree, which one wins?** For example,
@@ -83,5 +83,14 @@ holds up this week's work. The options are compared in the
 
 ## Your answers
 
-None recorded yet. We'll add each answer here with its date. Answers to
-questions 1 and 3 change a rule, so each will also get a short decision record.
+We add each answer here with its date. Answers to questions 1 and 3 change a
+rule, so each also gets a short decision record.
+
+- **Question 1, `JVM-CL-250902` (Dana, by email, 2026-12-15, 6:30 PM, settled
+  with Tomás):** the coverage record keeps saying the limit wasn't migrated, and
+  nothing fills it in. Where the policy document on file prints an amount, an
+  answer may quote it exactly, labelled as coming from that document with a link
+  to the passage, never as the recorded coverage or a coverage decision. An
+  adjuster checks it before it is used on the claim or sent outside the company.
+  Recorded in [ADR 0006](../adr/0006-document-amounts-on-unmigrated-claims.md)
+  and built in [ticket 9](../tickets/week2-09-document-amounts.md).

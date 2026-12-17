@@ -147,7 +147,9 @@ This asks every question in `training/evaluation/caller_cases.json` and prints o
 line per case: PASS or MISS, the search mode, what came back first, the rank of
 each expected section, and why a MISS missed. Totals come last. It runs apart from
 the tests, in a throwaway database. A MISS is a finding and leaves the exit code at
-0; a figure shown on a claim with unmigrated coverage fails the run with exit code 1.
+0; a figure shown on a claim with unmigrated coverage fails the run with exit code 1,
+unless it is a labelled quote of its one cited passage or in the labelled wording listed
+under the answer (ticket 9).
 
 The script never loads `.env` itself, so a plain run makes no paid call. With the
 key it makes one model call and one question embedding per case, waits 4 seconds

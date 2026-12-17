@@ -11,13 +11,21 @@ Same rules as the claim summary (CLAUDE.md, docs/adr/0002-human-authority.md):
   damage?"), so a line may cite more than one, anywhere in the line; a line citing
   anything not on this claim is dropped.
 * A line may report policy wording, never apply it to this loss: that rejects the whole
-  answer (``policy_wording``). A passage never backs a money figure, because coverage
-  figures come only from the snapshot.
+  answer (``policy_wording``). On a migrated claim a passage never backs a money figure,
+  because coverage figures come only from the snapshot, and the model gets passages with
+  their amounts masked.
+* On a claim whose limit or deductible was not migrated (ticket 9,
+  docs/adr/0006-document-amounts-on-unmigrated-claims.md), the model gets the passages as
+  printed. A line may quote an amount only if it cites that one passage alone, the
+  passage prints the amount exactly as quoted, and the line reports the document without
+  applying it. The app labels such a line as the document's, not the recorded coverage,
+  for an adjuster to check before use. Every other rule still applies to it, with the
+  quoted amounts masked; any other figure on that claim is rejected as before.
 * Any recommendation to approve, deny or pay rejects the whole answer, as does a
   break of the shared figure rules (``claim_summary.check_figures``): every figure
   must be held by one of the line's cited sources or the claim facts; no figure may
   be offered as a recommended, fair, claim or settlement amount; and on a claim with
-  an unmigrated limit or deductible, no figure may sit with a coverage or
+  an unmigrated limit or deductible, no other figure may sit with a coverage or
   insured-value word, so the model can never put a figure on what the records do
   not hold.
 * No key, an error, a timeout or a rejected answer falls back to the
@@ -39,15 +47,19 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from app.legacy.coverage import CoverageView
-from app.modernization.claim_search import without_amounts
+from app.modernization.claim_search import printed_amounts, without_amounts
 from app.modernization.claim_summary import (
+    AMOUNT_PRESENTED_RE,
+    CLAIM_AMOUNT_RE,
     COVERAGE_SOURCE_ID,
     COVERAGE_SOURCE_LABEL,
     EVIDENCE_NUMBER_RE,
+    JUDGEMENT_RE,
     LIMIT_WORD_RE,
     POLICY_DOCUMENT_ID,
     POLICY_DOCUMENT_RE,
     RECOMMENDATION_RE,
+    REJECT_AMOUNT,
     REJECT_RECOMMENDATION,
     REJECT_UNCITED,
     AnswerRejected,
@@ -86,7 +98,7 @@ logger = logging.getLogger("app.claim_question")
 QUESTION_MAX_CHARS = 300
 ANSWER_FALLBACK_BANNER = "AI answer unavailable. Showing the closest records (not AI answers)."
 FEATURE = "claim-question"
-PROMPT_VERSION = "claim-question-v4"
+PROMPT_VERSION = "claim-question-v5"
 MAX_OUTPUT_TOKENS = 400
 FALLBACK_MODEL = "keyword-retriever"
 MATCH_LIMIT = 5
@@ -109,14 +121,18 @@ When you use policy wording, start the line with "The policy says", keep close t
 words, cite the passage, and keep evidence out of that line. Report what it says in
 general. Never say whether this loss, claim or damaged item is covered, excluded or
 qualifies: a person decides that.
-Take limits and deductibles only from the coverage snapshot, never from the policy:
+Take a limit or deductible the coverage snapshot holds only from the snapshot:
 write "The dwelling limit is ..." or "The deductible is ..." and cite [{COVERAGE_CITE}].
 If the question asks whether something is covered, do not mention any amount.
 Cite only the sources listed under "Sources you may cite".
 Never recommend approving, denying or paying the claim, and never suggest an
 amount. Mention a dollar amount only if that exact amount is in a source you
 cite. Where the coverage snapshot says an amount was not migrated, say the
-records do not hold it and never give a number for it."""
+records do not hold it and cite [{COVERAGE_CITE}]. If a policy passage you were given
+prints that amount, you may also quote it, character for character, in its own line
+that starts "The policy document lists" and cites only that passage. Never call it the
+recorded coverage, never cite [{COVERAGE_CITE}] for it, and never say what it means for
+this loss."""
 
 _SOURCE = rf"(?:JVM-EV-\d+|coverage|{POLICY_DOCUMENT_ID}(?:#[a-z0-9-]+)?)"
 # "[JVM-EV-1]", "[JVM-EV-1, JVM-EV-2]" or "[COVERAGE]", anywhere in the line.
@@ -128,6 +144,19 @@ SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([.,;:])")
 LABEL_ONLY_RE = re.compile(r"(?:sources?|citations?|references?|evidence)\s*:?", re.IGNORECASE)
 
 
+# Words that would make an amount from a document read as this claim's own coverage.
+AS_RECORDED_RE = re.compile(
+    r"\b(?:you|your|yours|record\w*|snapshot|migrat\w*|insured\s+(?:for|at|up\s+to))\b",
+    re.IGNORECASE,
+)
+DOCUMENT_AMOUNT_NOTE = (
+    "from policy document {document}, {passage}: not the recorded coverage; "
+    "an adjuster checks it before use"
+)
+MATCH_AMOUNT_NOTE = (
+    "Any amount in this wording is as policy document {document} prints it: not the "
+    "recorded coverage; an adjuster checks it before use."
+)
 GAP_SAID_RE = re.compile(r"(?:\bnot|n['’]t)\s+(?:hold|held|migrated)\b", re.IGNORECASE)
 
 
@@ -144,6 +173,8 @@ class AnswerSource:
 class AnswerLine:
     text: str
     sources: tuple[AnswerSource, ...]
+    # Set by the app, never the model: where a quoted document amount comes from.
+    note: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +192,8 @@ class ClaimAnswer:
     coverage_gaps: tuple[AnswerLine, ...] = ()
     # The output checks that rejected the model's answer, as fixed codes.
     rejected_by: tuple[str, ...] = ()
+    # On an unmigrated claim, what the page says about amounts in the wording it lists.
+    matches_note: str = ""
 
 
 def clean_question(raw: str) -> str:
@@ -184,17 +217,29 @@ def coverage_gaps(view: CoverageView) -> tuple[AnswerLine, ...]:
     return tuple(AnswerLine(line.text, (COVERAGE_SOURCE,)) for line in unmigrated_lines(view))
 
 
-def passage_text(passages: Sequence[RetrievalHit]) -> str:
+def passage_text(passages: Sequence[RetrievalHit], as_printed: bool = False) -> str:
+    """The passages for the model. Amounts are masked, so a limit or deductible comes only
+    from the coverage snapshot, unless ``as_printed``: on an unmigrated claim, where the
+    snapshot holds none, a labelled quote of the document's amount is allowed (ticket 9)."""
     if not passages:
         return "None found for this question."
-    # Amounts are masked: a limit or deductible comes only from the coverage snapshot.
     return "\n".join(
-        f"[{hit.passage_id}] {hit.title}: {without_amounts(hit.excerpt)}" for hit in passages
+        f"[{hit.passage_id}] {hit.title}: "
+        f"{hit.excerpt if as_printed else without_amounts(hit.excerpt)}"
+        for hit in passages
     )
 
 
 def _says_the_gap(lines: Sequence[AnswerLine]) -> bool:
     return any(COVERAGE_SOURCE in line.sources and GAP_SAID_RE.search(line.text) for line in lines)
+
+
+def _matches_note(view: CoverageView, matches: Sequence[RetrievalHit]) -> str:
+    """Label the wording listed on an unmigrated claim when it prints an amount."""
+    printing = [hit for hit in matches if hit.passage_id and printed_amounts(hit.excerpt)]
+    if not unmigrated_coverage(view) or not printing:
+        return ""
+    return MATCH_AMOUNT_NOTE.format(document=printing[0].passage_id.split("#", 1)[0])
 
 
 def question_input(
@@ -219,7 +264,7 @@ def question_input(
             ),
             "",
             "Policy wording:",
-            redact(passage_text(passages), claim),
+            redact(passage_text(passages, as_printed=unmigrated_coverage(view)), claim),
             "",
             "Coverage snapshot:",
             coverage_text(view),
@@ -321,7 +366,44 @@ def check_question_answer(
     dropped: list[str] = []
     broken: list[tuple[str, str]] = []
 
+    def document_amount(raw_line: str) -> tuple[str, RetrievalHit] | None:
+        """On an unmigrated claim: the line with its quoted amounts masked, and the passage
+        printing them, if it cites that one passage alone and every amount in it is printed
+        there exactly as quoted. None for any other line, which then meets the usual rules."""
+        cites = _cites(raw_line)
+        if not unmigrated or len(cites) != 1 or cites[0] not in given:
+            return None
+        hit = given[cites[0]]
+        quoted = printed_amounts(CITE_GROUP_RE.sub(" ", raw_line))
+        printed = set(printed_amounts(f"{hit.title}: {hit.excerpt}"))
+        if not quoted or any(amount not in printed for amount in quoted):
+            return None
+        masked = raw_line
+        for amount in sorted(set(quoted), key=len, reverse=True):
+            masked = masked.replace(amount, "[amount]")
+        return masked, hit
+
+    def check_document_amount(raw_line: str, masked: str) -> None:
+        """A quoted amount reports the document: never this claim's coverage or outcome."""
+        text = _line_text(raw_line)
+        if (
+            AS_RECORDED_RE.search(text)
+            or CLAIM_AMOUNT_RE.search(text)
+            or JUDGEMENT_RE.search(text)
+            or AMOUNT_PRESENTED_RE.search(text)
+        ):
+            raise AnswerRejected(REJECT_RECOMMENDATION, "document_amount_applied")
+        if why_not_a_report(masked, wording_for(masked)):
+            raise AnswerRejected(REJECT_AMOUNT, "document_amount_not_reported")
+
     def check_line(raw_line: str) -> None:
+        quote = document_amount(raw_line)
+        shown, note = raw_line, ""
+        if quote is not None:
+            raw_line, hit = quote
+            check_document_amount(shown, raw_line)
+            document_id = hit.passage_id.split("#", 1)[0]
+            note = DOCUMENT_AMOUNT_NOTE.format(document=document_id, passage=hit.title)
         check_every_line(raw_line, claim, unmigrated, only_reports, rules_out)
         cites = _cites(raw_line)
         # An uncited heading that repeats the question is never shown, so it decides nothing.
@@ -358,7 +440,10 @@ def check_question_answer(
             wording_report=report,
             snapshot=sources[COVERAGE_CITE] if cites == [COVERAGE_CITE] else "",
         )
-        lines.append(AnswerLine(line_text, tuple(_source(cite, claim, given) for cite in cites)))
+        if note:
+            line_text = redact(_line_text(shown), claim)
+        sources_cited = tuple(_source(cite, claim, given) for cite in cites)
+        lines.append(AnswerLine(line_text, sources_cited, note))
 
     # One broken line rejects the whole answer. The rest are still checked, so the rule
     # codes name everything that was wrong, each with the kind of line that broke it.
@@ -446,6 +531,7 @@ def answer_question(
         fallback_reason=reason,
         coverage_gaps=() if _says_the_gap(lines) else coverage_gaps(view),
         rejected_by=rejected_by,
+        matches_note=_matches_note(view, passages if lines else found.hits),
     )
     log_answer(answer)
     return answer

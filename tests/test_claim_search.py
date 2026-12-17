@@ -28,7 +28,7 @@ from app.modernization.bedrock import (
     TitanEmbedder,
 )
 from app.modernization.claim_question import ANSWER_FALLBACK_BANNER
-from app.modernization.claim_search import SEARCH_FALLBACK_BANNER, ClaimSearch
+from app.modernization.claim_search import SEARCH_FALLBACK_BANNER, ClaimSearch, _candidates
 from app.modernization.contracts import ModelResult
 from app.modernization.local_baseline import search_terms, word_score
 from app.modernization.policy_documents import policy_documents
@@ -238,21 +238,24 @@ def test_a_damaged_cache_falls_back_instead_of_failing(app):
     assert outcome.hits
 
 
-# Unmigrated coverage: the document's figures never reach a model or the page.
+# Unmigrated coverage: since ticket 9 the claim searches its document as printed.
 
 
 @pytest.mark.parametrize("with_model", [True, False])
-def test_no_document_figure_is_searchable_on_an_unmigrated_claim(app, with_model):
-    embedder = CountingEmbedder()
-    search = search_with(app, embedder if with_model else None)
-    for question in ("What is the dwelling limit?", "How much is the house insured for?"):
-        for hit in search.find(UNMIGRATED, question, limit=1000).hits:
-            assert "$" not in hit.excerpt
-            assert not re.search(r"\d,\d{3}", hit.excerpt)
-            assert not hit.title.startswith(("Coverages and limits", "Deductibles"))
-    sent = "\n".join(embedder.texts)
-    assert "$" not in sent
-    assert not re.search(r"\d,\d{3}", sent)
+def test_an_unmigrated_claim_searches_its_document_as_printed(app, with_model):
+    """The same passages, as printed, as any claim on that document; the answer check and
+    its labels decide what may be quoted (tests/test_document_amounts.py)."""
+    search = search_with(app, CountingEmbedder() if with_model else None)
+    hits = search.find(UNMIGRATED, "What is the dwelling limit?", limit=1000).hits
+    assert ("Coverages and limits: A. Dwelling", "| A. Dwelling | $365,000 |") in {
+        (hit.title, hit.excerpt.splitlines()[-1]) for hit in hits if hit.passage_id
+    }
+    claims = [app.state.repositories.get_claim(n) for n in (UNMIGRATED, SAME_POLICY_MIGRATED)]
+    searched = [
+        {c.hit.passage_id: c.embed_text for c in _candidates(claim) if c.hit.passage_id}
+        for claim in claims
+    ]
+    assert searched[0] == searched[1]
 
 
 def test_the_rule_follows_the_claims_snapshot_not_the_policy(app):
@@ -335,11 +338,13 @@ def test_an_ai_answer_is_shown_with_policy_wording_but_no_repeated_notes(client,
     assert section.count("JVM-EV-260041") == 2  # the answer's own citation: link and label
 
 
-def test_unmigrated_claim_page_shows_no_figure(client):
+def test_unmigrated_claim_page_says_no_figure_and_labels_the_wording(client):
     for question in ("What is the dwelling limit?", "How much is the house insured for?"):
-        section = ask(client, question, UNMIGRATED)
-        assert "$" not in section
-        assert "#coverages-and-limits" not in section
+        page = ask(client, question, UNMIGRATED)
+        assert "$" not in page.split("<h3>Closest", 1)[0].split("data-claim-question", 1)[1]
+        listed = page.split("<h3>Closest", 1)[1]
+        if "$" in listed:
+            assert "not the recorded coverage; an adjuster checks it before use" in listed
 
 
 def test_endpoint_reports_the_mode_and_passage(client):

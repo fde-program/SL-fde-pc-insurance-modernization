@@ -12,7 +12,13 @@ import pytest
 from app.modernization.claim_question import ANSWER_FALLBACK_BANNER, passage_text
 from app.modernization.claim_summary import AnswerRejected
 from app.modernization.contracts import RetrievalHit
-from tests.test_claim_question import SENTINEL_CLAIM, ScriptedGateway, answer_section, ask
+from tests.test_claim_question import (
+    SENTINEL_CLAIM,
+    ScriptedGateway,
+    answer_section,
+    ask,
+    said_section,
+)
 from tests.test_passage_citations import (
     CLAIM,
     DUTIES,
@@ -129,7 +135,7 @@ def test_an_answer_that_leaves_the_gap_unsaid_is_shown_with_it(client, app):
     passage = f"{OLD_DOCUMENT}#section-i-conditions-deductible"
     app.state.model_gateway = ScriptedGateway(f"- {wording}. [{passage}]")
     question = "What is my deductible?"
-    section = answer_section(ask(client, question, claim_number=SENTINEL_CLAIM).text)
+    section = said_section(ask(client, question, claim_number=SENTINEL_CLAIM).text)
     assert ANSWER_FALLBACK_BANNER not in section
     assert wording in section
     assert section.count("The records here do not hold it.") == 2  # The limit and deductible.

@@ -107,7 +107,7 @@ back to word matches after an `http_error`, so its PASS says nothing about meani
 | `item-02` | Personal property ranked 7, and 5 are shown. Other structures came first. | **Fix** in a follow-up: the caller's words don't reach this wording in either mode. |
 | `item-03` | Loss of use ranked 20. The Agreement came first. | **Fix** in the same follow-up. Showing a few more results would not be enough here. |
 | `ded-02` | The Deductibles section ranked 15. The Conditions wording on deductibles came first. | **Change the case**, if the adjuster agrees: expect the Conditions wording, and take the figure from the coverage snapshot. |
-| `limit-01` | The Declarations passage was shown, which this case forbids. It holds the policy period, form, construction and roof year, but no limit or deductible. The AI answer said the records don't hold the limit. | **Change the case**, if the adjuster agrees: forbid only the limits and deductibles tables, as `limit-02` and ticket 5 do. |
+| `limit-01` | The Declarations passage was shown, which this case forbids. It holds the policy period, form, construction and roof year, but no limit or deductible. The AI answer said the records don't hold the limit. | **Change the case**, if the adjuster agrees: forbid only the limits and deductibles tables, as `limit-02` and ticket 5 do. Since [ticket 9](week2-09-document-amounts.md), `limit-01` and `limit-02` forbid no section: the wording is shown as printed, under its label. |
 
 ### Compared with the run without a key
 

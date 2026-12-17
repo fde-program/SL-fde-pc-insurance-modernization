@@ -28,14 +28,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from app.legacy.coverage import coverage_view
 from app.modernization.bedrock import BedrockUnavailable, Embedding
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_summary import (
     evidence_input,
     fallback_reason,
     redact,
-    unmigrated_coverage,
 )
 from app.modernization.contracts import (
     MEANING_MODE,
@@ -58,11 +56,10 @@ RATE_LIMIT_RETRIES = 3
 EVIDENCE_EXCERPT_CHARS = 180
 
 COVERAGE_SECTION_RE = re.compile(r"\b(?:limits?|deductibles?)\b", re.IGNORECASE)
-AMOUNT_RE = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b")
+# "$365,000" or "365,000": a money amount as a document prints it.
+AMOUNT_RE = re.compile(r"\$\s?\d+(?:,\d{3})*(?:\.\d+)?|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b")
 PERCENT_RE = re.compile(r"\b\d+(?:\.\d+)?\s?(?:%|percent\b)", re.IGNORECASE)
 AMOUNT_MASK = "[amount not shown]"
-# An endorsement's schedule is an indented bullet, such as "  - Water backup limit: $10,000".
-SCHEDULE_LINE_RE = re.compile(r"^\s+[-*]\s")
 
 
 class Embedder(Protocol):
@@ -270,42 +267,31 @@ def _candidates(claim: dict[str, Any]) -> list[_Candidate]:
     document = document_for_claim(claim, policy_documents()).document
     if document is None:
         return candidates
-    for passage, text in _claim_passages(claim, document):
-        hit = _passage_hit(passage, _wording(text))
-        candidates.append(_Candidate(hit, embed_text=text, word_text=f"{hit.title} {hit.excerpt}"))
+    for passage in document.passages:
+        hit = _passage_hit(passage, _wording(passage.text))
+        candidates.append(
+            _Candidate(hit, embed_text=passage.text, word_text=f"{hit.title} {hit.excerpt}")
+        )
     return candidates
 
 
-def _claim_passages(
-    claim: dict[str, Any], document: PolicyDocument
-) -> Iterable[tuple[Passage, str]]:
-    """Each passage this claim may show, with its text as this claim may show it."""
-    unmigrated = unmigrated_coverage(coverage_view(claim["coverage_snapshot"]))
-    for passage in document.passages:
-        if unmigrated and COVERAGE_SECTION_RE.search(passage.section):
-            continue
-        yield passage, _without_figures(passage.text) if unmigrated else passage.text
+def shown_passages(document: PolicyDocument) -> tuple[RetrievalHit, ...]:
+    """The document as the passage page shows it: the same text a search gets.
 
-
-def shown_passages(claim: dict[str, Any], document: PolicyDocument) -> tuple[RetrievalHit, ...]:
-    """The document as the passage page shows it: the same text a search or a model gets."""
-    return tuple(
-        _passage_hit(passage, _wording(text)) for passage, text in _claim_passages(claim, document)
-    )
+    Every claim gets its document as printed. On an unmigrated claim an amount it prints
+    may be quoted, labelled as the document's and not the recorded coverage (ticket 9,
+    docs/adr/0006-document-amounts-on-unmigrated-claims.md).
+    """
+    return tuple(_passage_hit(passage, _wording(passage.text)) for passage in document.passages)
 
 
 def without_amounts(text: str) -> str:
     return AMOUNT_RE.sub(AMOUNT_MASK, text)
 
 
-def _without_figures(text: str) -> str:
-    """Wording for an unmigrated claim: no schedule line with an amount, the rest masked."""
-    kept = (
-        line
-        for line in text.splitlines()
-        if not (SCHEDULE_LINE_RE.match(line) and AMOUNT_RE.search(line))
-    )
-    return PERCENT_RE.sub(AMOUNT_MASK, AMOUNT_RE.sub(AMOUNT_MASK, "\n".join(kept)))
+def printed_amounts(text: str) -> list[str]:
+    """Each money amount and percentage in the text, exactly as written."""
+    return [match.group() for match in (*AMOUNT_RE.finditer(text), *PERCENT_RE.finditer(text))]
 
 
 def _passage_hit(passage: Passage, wording: str) -> RetrievalHit:
