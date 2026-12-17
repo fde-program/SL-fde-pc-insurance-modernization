@@ -85,3 +85,36 @@ This is one run, and model output varies from run to run. Five more answers now 
 back. That is the cost of the rule: a reworded meaning is no longer shown. If
 `not_quoted` stays this common, change the prompt first, for example with an example
 line, before loosening the rule.
+
+## Second run with a key, after the worked examples
+
+Run once on 2026-12-17 after `claim-question-v7` (one right quoted line and one wrong
+paraphrase in the instructions), with the same 28 cases and command. All 28 were searched
+by meaning, with no gateway error.
+
+**Result: 25 PASS, 3 MISS, 28 cases. Estimated cost: $0.0026** (model $0.0026; the
+embeddings were already cached). The run did not fail: no figure was shown on
+`JVM-CL-250902`, and no must-not-say phrase was shown.
+
+| | Ticket 7b | First run (v6) | Second run (v7) |
+| --- | --- | --- | --- |
+| AI answers shown | 23 | 18 | 19 |
+| Rejected by the output checks | 5 | 10 | 9 |
+| ... of which `not_quoted` | n/a | 7 | 8 |
+| PASS / MISS | 24 / 4 | 25 / 3 | 25 / 3 |
+
+- **The examples didn't fix `not_quoted`.** It was 8 rejections, not 7: `item-01`,
+  `item-02`, `notice-01`, `notice-02`, `notice-03`, `water-03`, `auto-03`, `term-01`.
+  `water-01` now passes; `notice-03` is newly rejected. One run each, so this difference is
+  within run-to-run variation.
+- **Other rejections (1):** `water-02` (`coverage_absent/evidence`, on `JVM-CL-250902`).
+  `auto-03`'s rejection moved from `draws_conclusion` to `not_quoted`. `nodoc-01` and
+  `nodoc-02` showed AI answers this time.
+- **Misses:** the same three, `item-02`, `item-03` and `ded-02`.
+- **`auto-01`** (the other driver) again showed an AI answer that passed the quote check.
+  **`item-01`** (the tree on the garage) was again rejected as `not_quoted`.
+
+The rule was not loosened. Most "am I covered?" and notice answers still report the
+policy in the model's own words. Options for the next step, not done here: a few more
+examples drawn from homeowners passages, or asking for the quote first and the lead-in
+after.

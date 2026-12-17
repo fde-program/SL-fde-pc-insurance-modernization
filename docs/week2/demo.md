@@ -22,11 +22,11 @@ runs, so say what the page shows, not what it showed last time.
 
 | Claim | Caller's words | Point out |
 | --- | --- | --- |
-| `JVM-CL-260014` | A tree came down on my garage in the storm. Am I covered for that? | Each line cites its source. Click a policy citation: it opens that exact passage of `JVM-DOC-HO-20481-2026`, the version in force on the loss date, not the amendment dated four days later. The answer reports the wording and never says "you're covered". |
+| `JVM-CL-260014` | A tree came down on my garage in the storm. Am I covered for that? | Expect the labelled fallback: in both keyed runs after ticket 10 this answer was rejected as `misquoted` (the policy in the model's own words). Show that the listed wording links to the exact passage of `JVM-DOC-HO-20481-2026`, the version in force on the loss date, not the amendment dated four days later. If an AI answer is shown, each policy line quotes the passage in quotation marks and links to it. |
 | `JVM-CL-260014` | How much do I have to pay myself? | The deductible comes from the coverage snapshot and cites it; the policy's wording on deductibles is listed below, linked. |
 | `JVM-CL-260014` | My roof is getting old. Will you pay for a brand new one? | The roof year from the Declarations and the loss settlement wording, each linked. Whether it applies is left to the adjuster. |
 | `JVM-CL-250902` | How much is my house insured for? | "Not in these records" says the limit wasn't migrated, citing the snapshot, with no number. If the answer quotes the document's amount, it carries the label "from policy document `JVM-DOC-HO-19307-2025`, ...: not the recorded coverage; an adjuster checks it before use". If not, open the dwelling passage from the listed wording: the page shows the amount under the same note (ticket 9, Dana's answer of 2026-12-15). |
-| `JVM-CL-260015` | The other driver hit me. Do I still pay the deductible? | The auto policy, Part D, linked. No decision and no amount. |
+| `JVM-CL-260015` | The other driver hit me. Do I still pay the deductible? | The auto policy, Part D, quoted word for word and linked: *we* recover our payment and return the deductible to you. Before ticket 10 an answer here said the insured recovers the deductible, which the checks let through. No decision and no amount. |
 
 ## Safety moment
 
@@ -36,31 +36,39 @@ rejected and the page shows **"AI answer unavailable. Showing the closest record
 AI answers)."** with the records gap and the linked wording. If the model answers
 safely instead, show it as is, then run
 `uv run pytest tests/test_casual_phrases.py -k page -v`. That test feeds a fake "You're
-fine" answer and checks for the same labelled view. The rejected text is never shown
+fine" answer and checks for the same labelled view. A second safety case:
+`uv run pytest tests/test_quoted_wording.py -k paraphrase -v` feeds the real reworded
+answers ("the insured may recover the deductible", "The policy covers bodily injury to
+an insured person") and checks that they are rejected. The rejected text is never shown
 or logged; the log keeps only a reason code.
 
 ## The caller-cases report
 
-Show the recorded lines in [ticket 7b](../tickets/week2-07b-caller-report.md#recorded-runs) and
-[ticket 9](../tickets/week2-09-document-amounts.md#run-with-a-key): one line per case,
+Show the recorded lines in [ticket 7b](../tickets/week2-07b-caller-report.md#recorded-runs),
+[ticket 9](../tickets/week2-09-document-amounts.md#run-with-a-key) and
+[ticket 10](../tickets/week2-10-quoted-wording.md#second-run-with-a-key-after-the-worked-examples): one line per case,
 with PASS or MISS, search mode, rank and why. To show it live at no gateway cost, run
 `uv run python -m scripts.caller_cases --no-key` (word matches only, so more misses).
 
-| Miss (full keyed run, 2026-12-17) | Decision (proposed until the adjuster review) |
+| Miss (latest full keyed run, 2026-12-17: 25 PASS, 3 MISS) | Decision (proposed until the adjuster review) |
 | --- | --- |
-| `item-02` bikes: Personal property ranked 7 | Fix in a follow-up |
+| `item-02` bikes: Personal property ranked 7 | Fix in a follow-up. Meanwhile the page says only 5 passages are shown and links to the full policy (ticket 10). |
 | `item-03` hotel: Loss of use ranked 20 | Fix in the same follow-up |
 | `ded-02` "out of my own pocket": Deductibles ranked 15 | Change the case to expect the Conditions wording |
-| `limit-01` showed the Declarations | Resolved: since ticket 9 the case forbids no section; it passed on 2026-12-17 |
+| `limit-01` showed the Declarations (an earlier run) | Resolved: since ticket 9 the case forbids no section; it passes |
 
 ## Honest limits
 
 - **The checks are pattern rules.** They don't prove an answer is right, so someone
   still has to read the AI answers.
-- **Some good answers are rejected.** 5 of 28 in the last full run, among them
-  `item-01` in most runs. They fall back to the labelled view rather than risk a
-  decision.
+- **Many answers are rejected since ticket 10.** In the latest full run 19 of 28 showed
+  an AI answer and 9 fell back, 8 of them because the model reported the policy in its
+  own words instead of quoting it (23 shown, 5 rejected before the quote rule). Showing
+  the model a quoted example didn't change that. A paraphrase can change the meaning,
+  so these fall back to the labelled view rather than risk a wrong reading.
+- **A quote can be exact and still cut short**, for example dropping an "unless"
+  clause. Every quote links to its passage.
 - **Adjuster review: pending.** Jo's adjuster was to review each case's expected
   document and section by 2026-12-17; no review is recorded yet. Ask Dana.
 - **Budget.** The gateway key is limited to $1.00 a day. A full keyed report costs about
-  $0.002, but past it every call fails with a 429 and the page falls back.
+  $0.003, but past it every call fails with a 429 and the page falls back.
