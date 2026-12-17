@@ -49,3 +49,37 @@ The checks are pattern rules. They catch a verdict, not a reworded meaning.
   E sentence, rejected as `decision_word/policy/draws_conclusion`.
 - A line such as "The policy does not say whether the garage is covered", citing a
   passage, now needs a quote.
+
+## Run with a key
+
+Run once on 2026-12-17, after this ticket, through the FDE gateway with the same 28
+cases: `uv run --env-file .env python -m scripts.caller_cases`. All 28 were searched by
+meaning, with no gateway error.
+
+**Result: 25 PASS, 3 MISS, 28 cases. Estimated cost: $0.0024** (model $0.0024; the
+embeddings were already cached). The run did not fail: no figure was shown on
+`JVM-CL-250902`, and no must-not-say phrase was shown.
+
+| | Last full run (ticket 7b, 2026-12-17) | This run |
+| --- | --- | --- |
+| AI answers shown | 23 | 18 |
+| Rejected by the output checks | 5 | 10 |
+| ... of which `misquoted` | n/a | 7 |
+| PASS / MISS | 24 / 4 | 25 / 3 |
+
+- **`misquoted` (7), all `not_quoted`:** `item-01`, `item-02`, `notice-01`, `notice-02`,
+  `water-01`, `water-03`, `term-01`. The model reported policy wording without quotation
+  marks, despite the new instructions. Each fell back to the labelled view.
+- **Other rejections (3):** `auto-03` (`decision_word/policy/draws_conclusion`), and
+  `nodoc-01` and `nodoc-02` (`uncited_policy_wording`), as before.
+- **Misses:** `item-02`, `item-03` and `ded-02`, with the same decisions as in ticket 7b.
+  `limit-01` passes, as it did after ticket 9.
+- **The two questions that went wrong:** `auto-01` (the other driver) showed an AI answer
+  that passed the quote check. The report doesn't print answers, so read it on the page.
+  "The tree only hit the garage. I'm fine, right?" is not one of the 28 cases. The
+  nearest case, `item-01` (the tree on the garage), was rejected as `not_quoted`.
+
+This is one run, and model output varies from run to run. Five more answers now fall
+back. That is the cost of the rule: a reworded meaning is no longer shown. If
+`not_quoted` stays this common, change the prompt first, for example with an example
+line, before loosening the rule.
