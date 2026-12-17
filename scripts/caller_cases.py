@@ -112,21 +112,44 @@ def patiently[T](call: Callable[[], T], wait: Callable[[float], None]) -> T:
     return call()
 
 
+@dataclass(slots=True)
+class Spend:
+    """The estimated cost of every model and embedding call that returned, so paid for."""
+
+    model_usd: float = 0.0
+    embeddings_usd: float = 0.0
+
+    def line(self) -> str:
+        total = self.model_usd + self.embeddings_usd
+        return (
+            f"Estimated cost: ${total:.4f} (model ${self.model_usd:.4f}, "
+            f"embeddings ${self.embeddings_usd:.4f})"
+        )
+
+
 class PacedGateway:
-    def __init__(self, gateway: ModelGateway, wait: Callable[[float], None]) -> None:
-        self.gateway, self.wait = gateway, wait
+    def __init__(
+        self, gateway: ModelGateway, wait: Callable[[float], None], spend: Spend | None = None
+    ) -> None:
+        self.gateway, self.wait, self.spend = gateway, wait, spend or Spend()
 
     def complete(self, request: ModelRequest) -> ModelResult:
-        return patiently(lambda: self.gateway.complete(request), self.wait)
+        result = patiently(lambda: self.gateway.complete(request), self.wait)
+        self.spend.model_usd += result.estimated_cost_usd
+        return result
 
 
 class PacedEmbedder:
-    def __init__(self, embedder: Embedder, wait: Callable[[float], None]) -> None:
-        self.embedder, self.wait = embedder, wait
+    def __init__(
+        self, embedder: Embedder, wait: Callable[[float], None], spend: Spend | None = None
+    ) -> None:
+        self.embedder, self.wait, self.spend = embedder, wait, spend or Spend()
         self.model_id, self.dimensions = embedder.model_id, embedder.dimensions
 
     def embed(self, text: str) -> Embedding:
-        return patiently(lambda: self.embedder.embed(text), self.wait)
+        embedding = patiently(lambda: self.embedder.embed(text), self.wait)
+        self.spend.embeddings_usd += embedding.cost_usd
+        return embedding
 
 
 class RankedSearch:
@@ -312,10 +335,11 @@ def run_cases(
     seed_database(database_path)
     numbers = add_case_claims(database_path, cases)
     repositories = Repositories(database_path)
+    spend = Spend()
     if embedder is not None:
-        embedder = PacedEmbedder(embedder, wait)
+        embedder = PacedEmbedder(embedder, wait, spend)
     if not isinstance(gateway, DeterministicSummaryGateway):
-        gateway = PacedGateway(gateway, wait)
+        gateway = PacedGateway(gateway, wait, spend)
     search = ClaimSearch(repositories, cache_path=cache_path, embedder=embedder)
     results: list[Result] = []
     for case in cases:
@@ -332,10 +356,10 @@ def run_cases(
         result = run_case(case, claim, gateway, search)
         results.append(result)
         print(result.line(), flush=True)
-    return _print_totals(results)
+    return _print_totals(results, spend)
 
 
-def _print_totals(results: list[Result]) -> bool:
+def _print_totals(results: list[Result], spend: Spend) -> bool:
     misses = [result.case_id for result in results if not result.passed]
     answers = sum(result.answer == "AI" for result in results)
     print()
@@ -344,6 +368,7 @@ def _print_totals(results: list[Result]) -> bool:
     rejected = sum(result.rejected for result in results)
     print(f"Answers rejected by the output checks: {rejected}")
     print(f"AI answers shown: {answers}. The must-not-say lists test little without one.")
+    print(spend.line())
     leaks = [result.case_id for result in results if result.figure_shown]
     if leaks:
         print(f"RUN FAILED: a figure was shown on an unmigrated claim: {', '.join(leaks)}")

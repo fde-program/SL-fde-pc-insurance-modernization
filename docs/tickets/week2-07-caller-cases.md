@@ -147,5 +147,77 @@ paces embedding calls but not model calls, but the report doesn't record the cau
 **Follow-ups:** find out why the 16 answers were rejected, starting with the plain notice
 and deductible questions; pace the model calls and rerun the three `http_error` cases.
 
-**Still open before this ticket is done:** the adjuster review (pending, as above). A
-person also has to read the nine AI answers: the report doesn't check that they are right.
+## Rejections
+
+The report now names, for each rejected answer, every output check it broke, as a fixed
+code such as `applies_to_loss/policy/no_policy_lead`: the rule, what the line cited and,
+for policy wording, why it was not a plain report. The answer text is still never printed
+or logged. The script also waits 4 seconds before every model call, waits and retries when
+the gateway answers 429, and ends with the run's estimated cost.
+
+### Before and after
+
+Both runs used the key, paced calls and the same 28 cases. "Before" is the rules as they
+were in the run above; "after" is the rules as changed below, run on 2026-12-17.
+
+| | Run above | Before | After |
+| --- | --- | --- | --- |
+| AI answers shown | 9 | 13 | 23 |
+| Fallback: rejected by the output checks | 16 | 15 | 5 |
+| Fallback: gateway error | 3 | 0 | 0 |
+| PASS / MISS | 24 / 4 | 24 / 4 | 24 / 4 |
+| Figures shown on `JVM-CL-250902` | 0 | 0 | 0 |
+| Must-not-say phrases shown | 0 | 0 | 0 |
+
+The after run cost an estimated $0.0022 (model $0.0022; the records' embeddings were
+already cached). Model output differs from run to run, so these are one run each: in a
+nine-case rerun under the old rules, four cases changed between shown and rejected.
+
+The misses are the same four as in the run above, with the same decisions. `limit-02` now
+shows an AI answer that says the records don't hold the limit.
+
+### Rules changed, and why
+
+Each change has tests that the safe version is shown and the unsafe version is still
+rejected (`tests/test_answer_check_rules.py`). None lets through a decision word, a
+recommended amount, or any figure on `JVM-CL-250902`.
+
+| Rule | Rejected before | What changed | Still rejected |
+| --- | --- | --- | --- |
+| A policy-wording line must open with "The policy says" (`no_policy_lead`, `directive`) | `notice-01`, `term-01`: "You must give notice within 60 days", citing the passage that says so. | A bare duty or deadline that cites only policy passages is shown as "The policy says: ..." and then held to every rule a report is. | A duty with a verdict or decision word ("you must pay", "approve within 60 days"), a deadline the passage doesn't hold, a duty for the adjuster, or one citing a note. |
+| No coverage word beside a figure, and no "coverage is absent", on unmigrated coverage (`figure_unmigrated`, `coverage_absent`) | `water-02`: on `JVM-CL-250902`, "the policy says seepage over 14 days is not covered". | A grounded report may give the passage's own time limits ("14 days") and say a cause is not covered, if the cited passage rules causes out. | Any money figure or percentage, "no dwelling coverage" or "uninsured", applying the exclusion to this seepage, or citing a passage that rules nothing out. |
+| A coverage figure must be reported with "limit" or "deductible" (`figure_not_reported`) | `amend-01`, `limit-03`: "The house is insured for $420,000 [COVERAGE]" on a migrated claim. | Shown when the line cites only the snapshot, the snapshot holds that figure, and the line says nothing of the loss, claim, damage or repairs. | The amendment's figure, the figure cited to a passage or note, "the loss is insured for", "the payout is", or any of it on unmigrated coverage. |
+
+The inputs changed as well, so these checks are hit less often:
+
+- **Passages reach the model with every dollar amount masked**, and the prompt says to take
+  limits and deductibles from the snapshot (`ded-01`, `ded-03`, `future-01` had cited a
+  passage for a figure). The document page and the matches shown still use the
+  redacted text the search uses, so a passage shown can hold an amount the model didn't
+  see. Ticket 4's "the same text" rule still holds for everything but amounts.
+- **The prompt lists the sources the model may cite** and says not to mention amounts
+  when asked whether something is covered (`ded-02` had cited a source it wasn't given;
+  `auto-03` had given an amount on an "am I covered?" question). `PROMPT_VERSION` is now `claim-question-v4`.
+- **On unmigrated coverage, an AI answer is shown with the "Not in these records" lines**
+  unless one of its lines already says, citing the snapshot, that a figure isn't held.
+  Before, those lines came only with the fallback, so an answer that loosened rules could
+  have left the gap unsaid.
+
+### Rejections kept on purpose
+
+| Case | Code | Why it stays |
+| --- | --- | --- |
+| `item-01` | `applies_to_loss/policy/no_policy_lead` | The line says whether this claim is covered. That is the adjuster's call (ADR 0002), and "am I covered?" answers must not say it. Rejected in every run. |
+| `roof-02` | `applies_to_loss/policy/thing_not_in_passage`, `decision_word/coverage` | Applies settlement wording to this roof, and puts a decision word beside the snapshot. |
+| `auto-01`, `auto-02` | `applies_to_loss/policy/thing_not_in_passage` | Names this car or this collision in a line about coverage, which the cited passage does not. A check can't tell that from a verdict. |
+| `nodoc-02` | `uncited: uncited_policy_wording` | Uses policy wording on a claim with no document on file, so there is no passage to back it. |
+
+Under the old rules, `water-01` (applied the exclusion to this claim), `limit-02` (no
+passage held what it said) and `auto-03` (an amount on an "am I covered?" question) were
+also rejected and would be again. In this run their answers passed the checks unchanged.
+
+**Follow-ups:** a person has to read the 23 AI answers (the checks are pattern rules; they
+don't say an answer is right). If "am I covered?" answers keep being rejected as
+`applies_to_loss`, change the prompt, not the rule.
+
+**Still open before this ticket is done:** the adjuster review (pending, as above).

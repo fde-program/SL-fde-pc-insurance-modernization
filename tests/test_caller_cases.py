@@ -185,6 +185,17 @@ def test_model_calls_are_paced_and_wait_out_a_rate_limit(tmp_path, capsys):
     assert "answer=AI" in capsys.readouterr().out
 
 
+def test_the_totals_give_the_estimated_cost_of_every_paid_call(tmp_path, capsys):
+    gateway = ScriptedGateway("- A branch was seen on the garage roof. [JVM-EV-260042]")
+    run(tmp_path, ["item-01", "roof-01"], gateway)
+    assert "Estimated cost: $0.0020 (model $0.0020, embeddings $0.0000)" in capsys.readouterr().out
+
+
+def test_a_run_with_no_key_costs_nothing(tmp_path, capsys):
+    run(tmp_path, ["item-01"])
+    assert "Estimated cost: $0.0000" in capsys.readouterr().out
+
+
 def test_other_model_failures_are_not_retried(tmp_path, capsys):
     _, waits = run(tmp_path, ["item-01"], BusyGateway(1, None))
     assert waits == [script.PAUSE_SECONDS]
