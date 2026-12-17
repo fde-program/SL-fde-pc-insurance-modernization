@@ -26,7 +26,10 @@ The checks are pattern rules. They catch a verdict, not a reworded meaning.
   `quote_not_in_passage` or `words_outside_quote`. The labelled fallback is shown
   instead. The model's instructions say so (`claim-question-v6`), and since
   `claim-question-v7` show one right quoted line from Part D and the wrong paraphrase
-  above, marked as one never to write.
+  above, marked as one never to write. Since `claim-question-v8` they ask for the quote
+  first and the lead-in after (`"give us notice within 60 days after the loss" (the policy
+  says) [passage]`), with two homeowners examples in place of the auto one. The checks
+  read such a line as `The policy says "..." [passage]`, so every rule applies unchanged.
 - Ticket 9's document amounts follow the same rule:
   `The policy document lists "A. Dwelling $365,000"`.
 - Under the listed passages, the page says: "Only the 5 closest passages are shown. If

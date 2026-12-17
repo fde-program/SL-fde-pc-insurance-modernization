@@ -103,7 +103,7 @@ logger = logging.getLogger("app.claim_question")
 QUESTION_MAX_CHARS = 300
 ANSWER_FALLBACK_BANNER = "AI answer unavailable. Showing the closest records (not AI answers)."
 FEATURE = "claim-question"
-PROMPT_VERSION = "claim-question-v7"
+PROMPT_VERSION = "claim-question-v8"
 MAX_OUTPUT_TOKENS = 400
 FALLBACK_MODEL = "keyword-retriever"
 MATCH_LIMIT = 5
@@ -119,14 +119,25 @@ ELLIPSIS_RE = re.compile(r"\.\.\.|…")
 MAX_WORDS_OUTSIDE_QUOTES = 8
 WORD_RE = re.compile(r"[a-z0-9]+(?:['’][a-z]+)?", re.IGNORECASE)
 COVERAGE_CITE = "COVERAGE"
-# A worked example for the model (ticket 10): the quote is word for word from Part D.
-QUOTED_EXAMPLE = (
-    'The policy says "we may recover our payment from them, and we return the deductible '
-    'to you from what we recover." [JVM-DOC-PA-18732-2026#part-d-coverage-for-damage-to-your-auto]'
+# Worked examples for the model (ticket 10), word for word from real homeowners passages:
+# one coverage, one duty. The quote comes first and the lead-in after it.
+QUOTE_LEAD = "(the policy says)"
+QUOTED_EXAMPLES = (
+    '"structures on the residence premises set apart from the dwelling by clear space, such '
+    f'as a detached garage or shed" {QUOTE_LEAD} '
+    "[JVM-DOC-HO-20481-2026#section-i-property-coverages-coverage-b-other-structures]",
+    f'"give us notice within 60 days after the loss" {QUOTE_LEAD} '
+    "[JVM-DOC-HO-20481-2026#section-i-conditions-duties-after-loss]",
 )
 PARAPHRASE_EXAMPLE = (
-    "The policy says the insured may recover the deductible from the other driver. "
-    "[JVM-DOC-PA-18732-2026#part-d-coverage-for-damage-to-your-auto]"
+    "The policy says any garage on the property is covered. "
+    "[JVM-DOC-HO-20481-2026#section-i-property-coverages-coverage-b-other-structures]"
+)
+# A line written quote first: "...words..." (the policy says) [passage].
+QUOTE_FIRST_RE = re.compile(
+    r'^\s*(?:[-*•]\s+)?(?P<quotes>["“].*["”])\s*\(\s*the\s+policy\s+says\s*\)\s*[.:]?\s*'
+    r"(?P<cites>(?:\[[^\]]+\]\s*)*)\.?\s*$",
+    re.IGNORECASE,
 )
 
 INSTRUCTIONS = f"""\
@@ -142,15 +153,16 @@ snapshot, or a policy passage ID copied exactly as given, such as
 more than one source, cite each one, for example [JVM-EV-260041]
 [JVM-EV-260042]. If the records do not answer the question, say so plainly and cite
 the source that shows the gap.
-When you use policy wording, start the line with "The policy says", then quote the
-wording word for word in double quotation marks, copied exactly from the passage you
-cite, and cite that passage. Never paraphrase policy wording or add your own words to a
-quote; use ... for words you leave out. Keep evidence out of that line. Report what it
-says in general. These examples are for a passage you are not given; cite only yours.
-Right, the passage's own words in quotation marks:
-{QUOTED_EXAMPLE}
-Wrong, a paraphrase that changes who recovers what; never write a line like this:
-{PARAPHRASE_EXAMPLE} Never say whether this loss, claim or damaged item is covered, excluded or
+When you use policy wording, write the quoted words first: copy them word for word from
+the passage you cite, in double quotation marks. Then add only {QUOTE_LEAD} and the
+passage citation. Never paraphrase policy wording or add your own words to a quote; use
+... for words you leave out. Keep evidence out of that line. Report what it says in
+general. Two lines in the right form (quote and cite only passages you are given):
+{QUOTED_EXAMPLES[0]}
+{QUOTED_EXAMPLES[1]}
+Wrong, a paraphrase that drops the passage's conditions; never write a line like this:
+{PARAPHRASE_EXAMPLE}
+Never say whether this loss, claim or damaged item is covered, excluded or
 qualifies: a person decides that.
 Take a limit or deductible the coverage snapshot holds only from the snapshot:
 write "The dwelling limit is ..." or "The deductible is ..." and cite [{COVERAGE_CITE}].
@@ -373,6 +385,18 @@ def misquote(line_text: str, wording: Sequence[str]) -> str | None:
     return None
 
 
+def lead_first(raw_line: str) -> str:
+    """Read '"..." (the policy says) [passage]' as 'The policy says "..." [passage]'.
+
+    The model is asked to write the quote first (ticket 10); every check then reads the
+    line in its usual order, so no rule changes.
+    """
+    match = QUOTE_FIRST_RE.match(raw_line)
+    if not match:
+        return raw_line
+    return f"The policy says {match['quotes']}. {match['cites']}".rstrip()
+
+
 def check_question_answer(
     text: str,
     claim: dict[str, Any],
@@ -524,7 +548,7 @@ def check_question_answer(
 
     # One broken line rejects the whole answer. The rest are still checked, so the rule
     # codes name everything that was wrong, each with the kind of line that broke it.
-    for raw_line in map(attributed, text.splitlines()):
+    for raw_line in map(attributed, map(lead_first, text.splitlines())):
         try:
             check_line(raw_line)
         except AnswerRejected as exc:

@@ -27,6 +27,8 @@ PART_D = f"{AUTO_DOCUMENT}#part-d-coverage-for-damage-to-your-auto"
 COVERAGE_E = f"{HOME_DOCUMENT}#section-ii-liability-coverages-coverage-e"
 PERILS = f"{HOME_DOCUMENT}#section-i-perils-insured-against"
 EXCLUSIONS = f"{HOME_DOCUMENT}#section-i-exclusions"
+COVERAGE_B = f"{HOME_DOCUMENT}#section-i-property-coverages-coverage-b-other-structures"
+DUTIES = f"{HOME_DOCUMENT}#section-i-conditions-duties-after-loss"
 
 # The two answers a manual run of the demo questions found: each passed every check
 # before this ticket, and each changes what the policy says.
@@ -130,27 +132,41 @@ def test_a_line_citing_no_passage_needs_no_quote(app):
     assert line.text == "A branch was seen on the garage roof."
 
 
-def test_the_model_is_told_to_quote_word_for_word():
-    assert "word for word in double quotation marks" in INSTRUCTIONS
-    assert "Never paraphrase policy wording" in INSTRUCTIONS
+def test_the_model_is_told_to_quote_first_word_for_word():
+    flat = " ".join(INSTRUCTIONS.split())
+    assert "write the quoted words first: copy them word for word" in flat
+    assert "Then add only (the policy says) and the passage citation" in flat
+    assert "Never paraphrase policy wording" in flat
 
 
-def test_the_instructions_show_a_right_quote_and_a_wrong_paraphrase(app):
-    right = (
-        'The policy says "we may recover our payment from them, and we return the deductible '
-        f'to you from what we recover." [{PART_D}]'
+def test_the_instructions_show_two_homeowners_quotes_and_a_wrong_paraphrase(app):
+    right = [
+        '"structures on the residence premises set apart from the dwelling by clear space, '
+        f'such as a detached garage or shed" (the policy says) [{COVERAGE_B}]',
+        f'"give us notice within 60 days after the loss" (the policy says) [{DUTIES}]',
+    ]
+    wrong = f"The policy says any garage on the property is covered. [{COVERAGE_B}]"
+    assert f"{right[0]}\n{right[1]}\n" in INSTRUCTIONS
+    assert f"never write a line like this:\n{wrong}\n" in INSTRUCTIONS
+    assert "PA-18732" not in INSTRUCTIONS  # The auto example is gone.
+    # The examples meet the rule they teach: both right lines are shown, the wrong isn't.
+    for line in right:
+        (shown,) = lines_for(app, line, HOME)
+        assert shown.text.startswith('The policy says "')
+    with pytest.raises(AnswerRejected):
+        lines_for(app, wrong, HOME)
+
+
+def test_a_quote_first_line_meets_the_same_rule(app):
+    misquoted = '"the insured may recover the deductible" (the policy says)'
+    rules = rules_for(app, f"- {misquoted}. [{PART_D}]", AUTO)
+    assert any(rule.startswith("quote_not_in_passage/") for rule in rules)
+    added = (
+        '"we may recover our payment from them" (the policy says) and you get the '
+        "deductible back right away"
     )
-    wrong = f"{OTHER_DRIVER}. [{PART_D}]"
-    assert f"Right, the passage's own words in quotation marks:\n{right}\n" in INSTRUCTIONS
-    assert (
-        "Wrong, a paraphrase that changes who recovers what; never write a line like this:"
-        f"\n{wrong}" in INSTRUCTIONS
-    )
-    # The examples meet the rule they teach: the right one is shown, the wrong one isn't.
-    (shown,) = lines_for(app, right, AUTO)
-    assert shown.sources[0].source_id == PART_D
-    with pytest.raises(AnswerRejected, match="misquoted"):
-        lines_for(app, wrong, AUTO)
+    with pytest.raises(AnswerRejected):
+        lines_for(app, f"- {added}. [{PART_D}]", AUTO)
 
 
 @pytest.mark.parametrize(
