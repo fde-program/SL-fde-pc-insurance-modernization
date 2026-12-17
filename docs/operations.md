@@ -163,7 +163,7 @@ for policy wording, why it was not a plain report, for example
 `applies_to_loss/policy/names_this_claim`. These are fixed codes: the answer itself is
 never printed. PASS doesn't mean an AI answer is right: read the answer.
 Review notes and decisions on each MISS are in
-[ticket 7](tickets/week2-07-caller-cases.md#first-run).
+[ticket 7b](tickets/week2-07b-caller-report.md#misses-and-decisions).
 
 ### Why the fallback ran
 

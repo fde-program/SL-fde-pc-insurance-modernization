@@ -59,9 +59,9 @@ were shown and 3 were rejected by the output checks. The estimated cost was $0.0
   print answers, so it doesn't say whether that answer quoted the deductible under the
   label; the fake-model tests in `tests/test_document_amounts.py` cover the label and
   passage link.
-- **`nodoc-01`, `nodoc-02`:** rejected as `uncited_policy_wording`, as in ticket 7's run.
+- **`nodoc-01`, `nodoc-02`:** rejected as `uncited_policy_wording`, as in [ticket 7b](week2-07b-caller-report.md#rejections).
 - **The one miss** is `item-02` (Personal property ranked 7), the same miss and decision
-  as in [ticket 7](week2-07-caller-cases.md).
+  as in [ticket 7b](week2-07b-caller-report.md#misses-and-decisions).
 - **Casual and decision phrases: none shown** in the ten "am I covered?" cases.
 
 A person still has to read the AI answers: the checks are pattern rules and don't say an

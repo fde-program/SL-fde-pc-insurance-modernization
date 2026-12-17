@@ -41,7 +41,7 @@ or logged; the log keeps only a reason code.
 
 ## The caller-cases report
 
-Show the recorded lines in [ticket 7](../tickets/week2-07-caller-cases.md#rejections) and
+Show the recorded lines in [ticket 7b](../tickets/week2-07b-caller-report.md#recorded-runs) and
 [ticket 9](../tickets/week2-09-document-amounts.md#run-with-a-key): one line per case,
 with PASS or MISS, search mode, rank and why. To show it live at no gateway cost, run
 `uv run python -m scripts.caller_cases --no-key` (word matches only, so more misses).

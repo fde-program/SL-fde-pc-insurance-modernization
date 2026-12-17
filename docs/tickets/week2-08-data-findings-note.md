@@ -29,7 +29,7 @@ It ends with eleven questions for Dana. Four are about the documents:
 2. Are the three 2027 amendments scheduled changes or bad dates, and who can
    confirm with the document store?
 3. When Polaris and the documents disagree, which wins?
-4. Can an adjuster review the caller-worded test cases (ticket 7)?
+4. Can an adjuster review the caller-worded test cases ([ticket 7a](week2-07a-caller-cases.md))?
 
 Seven decide where policy search would run in production (see
 [Vector store decision](../week2/spec.md#vector-store-decision)):

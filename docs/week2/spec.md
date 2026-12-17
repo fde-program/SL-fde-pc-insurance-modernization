@@ -50,7 +50,8 @@ better (see the [honest read](honest-read.md)):
 6. **A test that search cannot cross policies.**
    ([Ticket 6](../tickets/week2-06-no-cross-policy.md))
 7. **20 to 30 caller-worded test cases** with a pass or miss line for each.
-   ([Ticket 7](../tickets/week2-07-caller-cases.md))
+   ([Ticket 7a](../tickets/week2-07a-caller-cases.md) for the cases,
+   [Ticket 7b](../tickets/week2-07b-caller-report.md) for the report)
 8. **A short data findings note for Dana** with her open questions.
    ([Ticket 8](../tickets/week2-08-data-findings-note.md))
 9. **A labelled quote of a document's amount on an unmigrated claim**, after
@@ -153,16 +154,16 @@ Check them again before deciding.
 
 Tickets 1 and 2 first; everything else builds on them. Ticket 6 lands with
 ticket 2, so the cross-policy test exists before any search does. Then 3, 5
-and 4. Ticket 7's cases can be drafted from day one and run once 3 lands.
+and 4. Ticket 7a's cases can be drafted from day one and run once 3 lands.
 Ticket 8 goes to Dana this week, since tickets 2 and 5 depend on her answers.
 
 ## Success measures
 
 | Measure | Target | How we check |
 | --- | --- | --- |
-| Right document for the loss date | 100% of document-choice cases | Ticket 2 tests and the document-choice cases in ticket 7 |
+| Right document for the loss date | 100% of document-choice cases | Ticket 2 tests and the document-choice cases in ticket 7a |
 | Results from another policy | Zero, ever | Ticket 6 test, run on every build |
-| Caller-worded questions answered from the right passage | Report per case; review every miss. Aim for at least 20 of 25 with a key. | Ticket 7 report, run with and without a key |
+| Caller-worded questions answered from the right passage | Report per case; review every miss. Aim for at least 20 of 25 with a key. | Ticket 7b report, run with and without a key |
 | Coverage figures shown for unmigrated claims | Zero, other than a document's own amount under ticket 9's label | Ticket 5 and 9 tests on `JVM-CL-250902` |
 | Name or address in model input, embedding input or logs | Zero | Ticket 1 tests scan every passage and every log line |
 | Embedding calls when the corpus hasn't changed | Zero | Ticket 3 test with a counting fake |
@@ -193,7 +194,7 @@ These come from the [honest read](honest-read.md) and go to Dana in ticket 8:
    know, they are never chosen (ticket 2).
 3. **When Polaris and the documents disagree, which wins?** `JVM-HO-19307` is
    cancelled in Polaris extract 43 but has no cancellation document.
-4. **Can an adjuster review the caller-worded cases** in ticket 7, with the
+4. **Can an adjuster review the caller-worded cases** in ticket 7a, with the
    expected document, section and version for each?
 
 Seven more, on where policy search would run in production, are questions 5 to
