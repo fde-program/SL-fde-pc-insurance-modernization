@@ -42,5 +42,27 @@ Claims with migrated coverage are unchanged.
 
 ## Run with a key
 
-Not yet run. To save the gateway budget, run only the changed cases:
-`uv run --env-file .env python -m scripts.caller_cases --only limit-01 limit-02`.
+Run on 2026-12-17 through the FDE gateway, on the 12 cases changed by this ticket and by
+the casual-phrase check, to save the gateway budget:
+`uv run --env-file .env python -m scripts.caller_cases --only limit-01 limit-02 item-01
+item-02 item-04 water-01 water-02 water-03 auto-02 auto-03 nodoc-01 nodoc-02`.
+
+**Result: 11 PASS, 1 MISS, 12 cases.** All 12 were searched by meaning. 9 AI answers
+were shown and 3 were rejected by the output checks. The estimated cost was $0.0010.
+
+- **`JVM-CL-250902` figures outside the labels: none shown.** The run did not fail.
+- **`limit-01`:** the answer was rejected as `document_amount_not_reported`: a line held
+  a figure from the dwelling passage without reporting it as the document's ("The policy
+  document lists ..."). The page showed the fallback, which says the records don't hold
+  the limit.
+- **`limit-02`:** an AI answer was shown and passed the checks. The report doesn't
+  print answers, so it doesn't say whether that answer quoted the deductible under the
+  label; the fake-model tests in `tests/test_document_amounts.py` cover the label and
+  passage link.
+- **`nodoc-01`, `nodoc-02`:** rejected as `uncited_policy_wording`, as in ticket 7's run.
+- **The one miss** is `item-02` (Personal property ranked 7), the same miss and decision
+  as in [ticket 7](week2-07-caller-cases.md).
+- **Casual and decision phrases: none shown** in the ten "am I covered?" cases.
+
+A person still has to read the AI answers: the checks are pattern rules and don't say an
+answer is right.

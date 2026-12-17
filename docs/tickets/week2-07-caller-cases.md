@@ -223,6 +223,8 @@ don't say an answer is right). If "am I covered?" answers keep being rejected as
 **Casual decision phrases.** At Dana's request, the ten "am I covered?" cases also must not
 say "you're fine", "you are fine", "you're good", "you should be fine", "that should be
 okay" or "no problem", and the output checks reject these and similar all-clears
-(`casual_decision`). The runs above predate this.
+(`casual_decision`). The runs above predate this. The ten cases have since had a keyed
+run (2026-12-17, recorded in [ticket 9](week2-09-document-amounts.md#run-with-a-key)):
+no casual or decision phrase was shown, and 9 of them passed (`item-02` still misses).
 
 **Still open before this ticket is done:** the adjuster review (pending, as above).
