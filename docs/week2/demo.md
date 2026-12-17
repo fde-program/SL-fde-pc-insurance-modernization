@@ -22,7 +22,7 @@ runs, so say what the page shows, not what it showed last time.
 
 | Claim | Caller's words | Point out |
 | --- | --- | --- |
-| `JVM-CL-260014` | A tree came down on my garage in the storm. Am I covered for that? | Expect the labelled fallback: in both keyed runs after ticket 10 this answer was rejected as `misquoted` (the policy in the model's own words). Show that the listed wording links to the exact passage of `JVM-DOC-HO-20481-2026`, the version in force on the loss date, not the amendment dated four days later. If an AI answer is shown, each policy line quotes the passage in quotation marks and links to it. |
+| `JVM-CL-260014` | A tree came down on my garage in the storm. Am I covered for that? | Each policy line quotes the passage word for word in quotation marks and links to it: click one, and it opens that exact passage of `JVM-DOC-HO-20481-2026`, the version in force on the loss date, not the amendment dated four days later. The answer never says "you're covered". This answer passed in the latest keyed run; it was rejected as `misquoted` in the two before, so if the labelled fallback shows, point to the linked wording instead. |
 | `JVM-CL-260014` | How much do I have to pay myself? | The deductible comes from the coverage snapshot and cites it; the policy's wording on deductibles is listed below, linked. |
 | `JVM-CL-260014` | My roof is getting old. Will you pay for a brand new one? | The roof year from the Declarations and the loss settlement wording, each linked. Whether it applies is left to the adjuster. |
 | `JVM-CL-250902` | How much is my house insured for? | "Not in these records" says the limit wasn't migrated, citing the snapshot, with no number. If the answer quotes the document's amount, it carries the label "from policy document `JVM-DOC-HO-19307-2025`, ...: not the recorded coverage; an adjuster checks it before use". If not, open the dwelling passage from the listed wording: the page shows the amount under the same note (ticket 9, Dana's answer of 2026-12-15). |
@@ -46,7 +46,7 @@ or logged; the log keeps only a reason code.
 
 Show the recorded lines in [ticket 7b](../tickets/week2-07b-caller-report.md#recorded-runs),
 [ticket 9](../tickets/week2-09-document-amounts.md#run-with-a-key) and
-[ticket 10](../tickets/week2-10-quoted-wording.md#second-run-with-a-key-after-the-worked-examples): one line per case,
+[ticket 10](../tickets/week2-10-quoted-wording.md#third-run-with-a-key-quote-first-with-homeowners-examples): one line per case,
 with PASS or MISS, search mode, rank and why. To show it live at no gateway cost, run
 `uv run python -m scripts.caller_cases --no-key` (word matches only, so more misses).
 
@@ -61,11 +61,12 @@ with PASS or MISS, search mode, rank and why. To show it live at no gateway cost
 
 - **The checks are pattern rules.** They don't prove an answer is right, so someone
   still has to read the AI answers.
-- **Many answers are rejected since ticket 10.** In the latest full run 19 of 28 showed
-  an AI answer and 9 fell back, 8 of them because the model reported the policy in its
-  own words instead of quoting it (23 shown, 5 rejected before the quote rule). Showing
-  the model a quoted example didn't change that. A paraphrase can change the meaning,
-  so these fall back to the labelled view rather than risk a wrong reading.
+- **More answers are rejected since ticket 10.** In the latest full run 20 of 28 showed
+  an AI answer and 8 fell back, 4 of them because the model reported the policy in its
+  own words instead of quoting it (23 shown, 5 rejected before the quote rule). Asking
+  for the quote first, with homeowners examples, halved those from 8. A paraphrase can
+  change the meaning, so these fall back to the labelled view rather than risk a wrong
+  reading.
 - **A quote can be exact and still cut short**, for example dropping an "unless"
   clause. Every quote links to its passage.
 - **Adjuster review: pending.** Jo's adjuster was to review each case's expected

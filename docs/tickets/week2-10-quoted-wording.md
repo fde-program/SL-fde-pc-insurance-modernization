@@ -121,3 +121,36 @@ The rule was not loosened. Most "am I covered?" and notice answers still report 
 policy in the model's own words. Options for the next step, not done here: a few more
 examples drawn from homeowners passages, or asking for the quote first and the lead-in
 after.
+
+## Third run with a key, quote first with homeowners examples
+
+Run once on 2026-12-17 after `claim-question-v8`. The model is asked to write the quote
+first and "(the policy says)" after it, with two homeowners examples (Coverage B, duties
+after loss) in place of the auto one. Same 28 cases and command, all searched by meaning,
+with no gateway error. The quote rule was not changed.
+
+**Result: 25 PASS, 3 MISS, 28 cases. Estimated cost: $0.0029** (model $0.0028; the
+embeddings were already cached). The run did not fail: no figure was shown on
+`JVM-CL-250902`, and no must-not-say phrase was shown.
+
+| | Ticket 7b | First (v6) | Second (v7) | Third (v8) |
+| --- | --- | --- | --- | --- |
+| AI answers shown | 23 | 18 | 19 | 20 |
+| Rejected by the output checks | 5 | 10 | 9 | 8 |
+| ... of which `not_quoted` | n/a | 7 | 8 | 4 |
+| PASS / MISS | 24 / 4 | 25 / 3 | 25 / 3 | 25 / 3 |
+
+- **`not_quoted` halved, from 8 to 4:** `item-02`, `notice-03`, `water-03`,
+  `future-01`. `item-01`, `notice-01`, `notice-02` and `term-01` now quote the passage
+  and are shown; `auto-03` no longer fails the quote rule but is rejected by others.
+  `notice-03` (auto, Part E) and `future-01` were not rejected as `not_quoted` before.
+- **Other rejections (4):** `ded-01` (`decision_word`, newly rejected), `auto-03`
+  (`decision_word` and `applies_to_loss`, `draws_conclusion`), `nodoc-01` and `nodoc-02`
+  (`uncited_policy_wording`). So the total fell only from 9 to 8.
+- **Misses:** the same three, `item-02`, `item-03` and `ded-02`.
+- **`item-01`** (the tree on the garage) and **`auto-01`** (the other driver) both showed
+  AI answers that passed every check. Read them on the page.
+
+One run each, so part of this is run-to-run variation. The `not_quoted` drop is the
+largest change in the three runs, and the rule stays as it is. Still fewer answers are
+shown than before the quote rule (20 against 23).
