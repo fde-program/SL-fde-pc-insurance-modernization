@@ -4,7 +4,8 @@ See docs/tickets/week2-03-meaning-search.md. Rules this module keeps (CLAUDE.md)
 
 * The candidates are picked before anything is ranked: the claim's evidence notes and the
   passages of the one policy document chosen for its loss date. Nothing else is scored.
-* Only redacted text is embedded: no policyholder name, address or AS400-* reference.
+* Only redacted text is embedded: no policyholder name, address or AS400-* reference. The
+  question is masked for every known policyholder, since it may name someone else.
 * On a claim with unmigrated coverage, the document's limit and deductible sections are not
   candidates, endorsement schedule lines holding an amount are left out, and any amount or
   percentage left in its wording is masked, so a search can never show a figure the claim's
@@ -149,7 +150,10 @@ class ClaimSearch(EvidenceRetriever):
         ranked: list[RetrievalHit] = []
         if self.embedder is not None:
             try:
-                ranked = self._by_meaning(candidates, redact(query, claim), self.embedder, costs)
+                # The question may name anyone: every known policyholder is masked, not
+                # only this claim's (PR #13 review).
+                asked = redact(query, claim, self.repositories.policyholders())
+                ranked = self._by_meaning(candidates, asked, self.embedder, costs)
                 mode, reason = MEANING_MODE, "none"
             except Exception as exc:  # Any failure falls back to the labeled word match.
                 reason = fallback_reason(exc, logger)
