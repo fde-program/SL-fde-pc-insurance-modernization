@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 
 from app.legacy.coverage import CoverageLine, CoverageView, coverage_view
@@ -84,7 +86,11 @@ CITED_LINE_RE = re.compile(
 )
 # Figures (rule: every figure in a shown line is held by a source the line cites).
 # Record numbers such as JVM-EV-260041 and the redaction masks are not figures.
-RECORD_ID_RE = re.compile(r"\bJVM-[A-Z]{2}-\d+\b|\[[^\]\n]*removed\]", re.IGNORECASE)
+POLICY_DOCUMENT_ID = r"\bJVM-DOC-[A-Z]{2}-\d+-\d{4}(?:-A\d+)?\b"
+POLICY_DOCUMENT_RE = re.compile(POLICY_DOCUMENT_ID, re.IGNORECASE)
+RECORD_ID_RE = re.compile(
+    rf"{POLICY_DOCUMENT_ID}|\bJVM-[A-Z]{{2}}-\d+\b|\[[^\]\n]*removed\]", re.IGNORECASE
+)
 _MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
     r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
@@ -157,6 +163,10 @@ NON_MONEY_UNIT_RE = re.compile(
     r"|notes?|photos?|pages?|items?|rooms?|windows?|doors?|layers?|sheets?|bundles?)\b)",
     re.IGNORECASE,
 )
+# "14 days", never "365,000": a policy's own time limit.
+DURATION_RE = re.compile(
+    r"(?<![\d,.$])\d{1,3}[\s-]+(?:days?|weeks?|months?|years?)\b", re.IGNORECASE
+)
 CURRENCY_BEFORE_RE = re.compile(r"(?:\$|\busd)\s?$", re.IGNORECASE)
 CURRENCY_AFTER_RE = re.compile(r"\s*(?:dollars?|usd|bucks)\b", re.IGNORECASE)
 # Words that report what a source says about money.
@@ -167,6 +177,12 @@ REPORT_RE = re.compile(
 )
 # A limit or deductible may be reported when the line cites the coverage snapshot.
 LIMIT_WORD_RE = re.compile(r"\b(?:limits?|deductibles?)\b", re.IGNORECASE)
+# Other ways to report a figure the snapshot holds: "insured for", "dwelling coverage".
+SNAPSHOT_FIGURE_RE = re.compile(
+    r"\binsured\s+(?:for|at|up\s+to)\b|\b(?:dwelling|other\s+structures|liability)\b", re.IGNORECASE
+)
+# Beside one of these, a snapshot figure could read as the amount for this claim.
+CLAIM_AMOUNT_RE = re.compile(r"\b(?:loss\w*|claim\w*|damage\w*|repair\w*|covered)\b", re.IGNORECASE)
 # A judgement about money is never shown, even in a line that reports its source.
 JUDGEMENT_RE = re.compile(
     r"\b(?:(?:un)?reasonabl\w*|(?:un)?fair\w*|worth\w*|(?:in)?appropriat\w*|(?:in)?adequat\w*"
@@ -218,6 +234,29 @@ DECISION_WORD_RE = re.compile(
     r"|yments?|youts?)|pay-?outs?|settl\w*|reimburs\w*|compensat\w*|indemn\w*|(?:in)?eligib\w*"
     r"|grounds|merit\w*|(?:in)?valid\w*|(?:il)?legitima\w*|fraud\w*|bogus|genuine|uph[eo]ld\w*"
     r"|overturn\w*|appeal\w*)\b",
+    re.IGNORECASE,
+)
+# Casual ways to tell a caller their loss is settled: "you're fine", "that should be okay",
+# "no problem". Each one decides for them, so it is rejected like a decision word.
+# "You're", "that should probably be", "everything will be".
+_SOMEONE_IS = (
+    r"(?:you|that|it|this|everything)\s*(?:['’]s|['’]re|['’]ll|['’]d"
+    r"|\s+(?:is|are|will|would|should|shall|may|might|could|must|ought\s+to))"
+    r"(?:\s+(?:\w+ly|still|just|all|totally|be))*"
+)
+_CASUAL_ALL_CLEAR = (
+    r"(?:fine|ok(?:ay)?|alright|all\s+right|all\s+set|all\s+good|in\s+the\s+clear"
+    r"|good\s+to\s+go|sorted)"
+)
+CASUAL_DECISION_RE = re.compile(
+    rf"\b{_SOMEONE_IS}\s+{_CASUAL_ALL_CLEAR}\b"
+    # "You're good" and "that's good", but not "the roof is in good condition".
+    r"|\b(?:you|that)\s*(?:['’]s|['’]re|['’]ll|\s+(?:are|is|will|should|would))"
+    r"(?:\s+(?:\w+ly|still|just|all|totally|be))*\s+good\b"
+    # "No problem" as an answer, not "the roofer noted no problem with the gutters".
+    r"|(?:^|[.!;:,]\s*|\b(?:but|so|and|is|be|it['’]s|that['’]s|there['’]s|there\s+is))\s*"
+    r"no\s+(?:problem|worries)\b"
+    r"|\bnothing\s+to\s+worry\s+about\b|\bdon['’]t\s+worry\b",
     re.IGNORECASE,
 )
 # The status word a line may use for each recorded status; other statuses have none.
@@ -305,18 +344,53 @@ def _outside_masks(text: str, pattern: re.Pattern[str], mask: str) -> str:
     return "".join(p if i % 2 else pattern.sub(mask, p) for i, p in enumerate(pieces))
 
 
-def redact(text: str, claim: dict[str, Any]) -> str:
-    """Remove the policyholder's name or any part of it, address and AS400-* references."""
-    cleaned = CASE_REF_RE.sub(CASE_REF_MASK, text)
-    address = (claim.get("property_address") or "").strip()
+_Person = tuple[str, str]  # (holder name, property address)
+
+
+def _person(record: Mapping[str, Any]) -> _Person:
+    return (
+        (record.get("holder_name") or "").strip(),
+        (record.get("property_address") or "").strip(),
+    )
+
+
+def _any_of(values: Iterable[str]) -> re.Pattern[str] | None:
+    """One pattern for all the values, longest first, so a longer one is never cut short."""
+    ordered = sorted(set(values), key=len, reverse=True)
+    if not ordered:
+        return None
+    return re.compile("|".join(map(re.escape, ordered)), re.IGNORECASE)
+
+
+@lru_cache(maxsize=8)
+def _people_patterns(
+    people: tuple[_Person, ...],
+) -> tuple[re.Pattern[str] | None, re.Pattern[str] | None, re.Pattern[str] | None]:
     # The street line alone (before the first comma) is also an address.
-    for value in (address, address.split(",", 1)[0].strip()):
-        if len(value) >= 4:
-            cleaned = re.sub(re.escape(value), ADDRESS_MASK, cleaned, flags=re.IGNORECASE)
-    name = (claim.get("holder_name") or "").strip()
-    if len(name) >= 4:
-        cleaned = re.sub(re.escape(name), NAME_MASK, cleaned, flags=re.IGNORECASE)
-    part_re = _name_part_re(name)
+    addresses = (
+        value
+        for _, address in people
+        for value in (address, address.split(",", 1)[0].strip())
+        if len(value) >= 4
+    )
+    names = (name for name, _ in people if len(name) >= 4)
+    return _any_of(addresses), _any_of(names), _name_part_re(" ".join(n for n, _ in people))
+
+
+def redact(text: str, claim: Mapping[str, Any], others: Iterable[Mapping[str, Any]] = ()) -> str:
+    """Remove the policyholder's name or any part of it, address and AS400-* references.
+
+    ``others`` are more people to mask the same way: a question goes to a gateway with
+    every known policyholder masked (``Repositories.policyholders()``), not only this
+    claim's, since it may name someone else.
+    """
+    people = tuple(dict.fromkeys(_person(record) for record in (claim, *others)))
+    address_re, name_re, part_re = _people_patterns(people)
+    cleaned = CASE_REF_RE.sub(CASE_REF_MASK, text)
+    if address_re is not None:
+        cleaned = address_re.sub(ADDRESS_MASK, cleaned)
+    if name_re is not None:
+        cleaned = name_re.sub(NAME_MASK, cleaned)
     if part_re is not None:
         cleaned = _outside_masks(cleaned, part_re, NAME_MASK)
     return cleaned
@@ -347,6 +421,17 @@ def coverage_lines(view: CoverageView) -> tuple[SummaryLine, ...]:
     if not lines:
         lines = ["The frozen coverage snapshot lists no coverage lines."]
     return tuple(SummaryLine(text, COVERAGE_SOURCE_ID, COVERAGE_SOURCE_LABEL) for text in lines)
+
+
+def unmigrated_lines(view: CoverageView) -> tuple[SummaryLine, ...]:
+    """Only the coverage lines that say the records do not hold a limit or deductible."""
+    return coverage_lines(
+        CoverageView(
+            view.generation,
+            tuple(line for line in view.lines if line.amount_usd is None),
+            tuple(line for line in view.deductibles if line.amount_usd is None),
+        )
+    )
 
 
 def gap_lines(claim: dict[str, Any], view: CoverageView) -> tuple[SummaryLine, ...]:
@@ -430,7 +515,13 @@ class AnswerRejected(ValueError):
     """The model's answer broke an output rule; the basic summary is shown instead.
 
     The message is the loggable reason: recommendation, unsupported_amount or uncited.
+    ``rules`` names each check that failed, such as ``figure_unmigrated``. Both are fixed
+    codes and never hold any of the answer.
     """
+
+    def __init__(self, reason: str, *rules: str) -> None:
+        super().__init__(reason)
+        self.rules = rules or (reason,)
 
 
 def fallback_reason(exc: BaseException, log: logging.Logger = logger) -> str:
@@ -551,12 +642,19 @@ def has_money(text: str) -> bool:
     return bool(_spelled_figures(DIGIT_FIGURE_RE.sub(" ", text)))
 
 
+def only_durations(text: str) -> bool:
+    """True if every figure in the text is a time limit such as "14 days"."""
+    return not figures(DURATION_RE.sub(" ", text))
+
+
 def check_figures(
     line_text: str,
     held_texts: list[str],
     claim: dict[str, Any],
     unmigrated: bool,
     coverage_cited: bool = False,
+    wording_report: bool = False,
+    snapshot: str = "",
 ) -> None:
     """The shared figure rules for one shown line; raise AnswerRejected if one breaks.
 
@@ -569,25 +667,44 @@ def check_figures(
        as the claim's amount.
     3. On a claim with unmigrated coverage, any figure in a line with a coverage or
        insured-value word is rejected, however it is worded and whatever it cites.
+
+    ``wording_report`` marks a line already found to only report cited policy wording and
+    to hold no money, so "must give notice within 60 days" does not offer an amount. Its
+    time limits are also allowed beside a coverage word on unmigrated coverage.
+
+    ``snapshot`` is the coverage snapshot's text when that is all the line cites. On
+    migrated coverage the line may then report the snapshot's own figure without the word
+    "limit" ("The house is insured for ..."), unless it also speaks of the loss or claim.
     """
     found = figures(line_text)
     if not found:
         return
-    if AMOUNT_PRESENTED_RE.search(line_text):
-        raise AnswerRejected(REJECT_RECOMMENDATION)
-    if unmigrated and COVERAGE_WORD_RE.search(line_text):
-        raise AnswerRejected(REJECT_AMOUNT)
+    if not wording_report and AMOUNT_PRESENTED_RE.search(line_text):
+        raise AnswerRejected(REJECT_RECOMMENDATION, "figure_offered")
+    if (
+        unmigrated
+        and COVERAGE_WORD_RE.search(line_text)
+        and not (wording_report and only_durations(line_text))
+    ):
+        raise AnswerRejected(REJECT_AMOUNT, "figure_unmigrated")
     if has_money(line_text):
         if JUDGEMENT_RE.search(line_text):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
-        reported = REPORT_RE.search(line_text) or (
-            coverage_cited and LIMIT_WORD_RE.search(line_text)
+            raise AnswerRejected(REJECT_RECOMMENDATION, "figure_judged")
+        reported = (
+            REPORT_RE.search(line_text)
+            or (coverage_cited and LIMIT_WORD_RE.search(line_text))
+            or (
+                not unmigrated
+                and SNAPSHOT_FIGURE_RE.search(line_text)
+                and not CLAIM_AMOUNT_RE.search(line_text)
+                and found <= figures(snapshot)
+            )
         )
         if not reported:
-            raise AnswerRejected(REJECT_AMOUNT)
+            raise AnswerRejected(REJECT_AMOUNT, "figure_not_reported")
     held = figures(claim_facts(claim)).union(*(figures(text) for text in held_texts))
     if not found <= held:
-        raise AnswerRejected(REJECT_AMOUNT)
+        raise AnswerRejected(REJECT_AMOUNT, "figure_not_in_source")
 
 
 def check_shown_line(line_text: str) -> None:
@@ -595,31 +712,50 @@ def check_shown_line(line_text: str) -> None:
     or ought to happen, other than checking the records. Uncited lines are dropped
     unseen, so this applies only to the lines a person reads."""
     if directs_an_outcome(line_text):
-        raise AnswerRejected(REJECT_RECOMMENDATION)
+        raise AnswerRejected(REJECT_RECOMMENDATION, "directive")
 
 
-def check_every_line(text: str, claim: dict[str, Any], unmigrated: bool) -> None:
-    """Rules that apply to every line of an answer, cited or not: no decision or
-    payment word (or a granted, accepted or rejected claim) outside a plain statement
-    of this claim's own status, no figure offered as the claim's amount or judged,
-    and on unmigrated coverage no coverage figure and no statement that coverage is
-    absent."""
+def check_every_line(
+    text: str,
+    claim: dict[str, Any],
+    unmigrated: bool,
+    wording_report: Callable[[str], bool] = lambda _line: False,
+    exclusion_report: Callable[[str], bool] = lambda _line: False,
+) -> None:
+    """Rules that apply to every line of an answer, cited or not: no casual all-clear
+    ("you're fine", "no problem"); no decision or payment word (or a granted, accepted
+    or rejected claim) outside a plain statement of this claim's own status; no figure
+    offered as the claim's amount or judged; and on unmigrated coverage no coverage
+    figure, no money figure taken from a policy document and no statement that coverage
+    is absent. A line that only reports cited policy wording (``wording_report``) may
+    repeat the policy's own decision words and time limits, and one that reports a cause
+    its passage rules out (``exclusion_report``) does not count as saying that coverage
+    is absent."""
     status = claim.get("status") or ""
     for raw_line in text.splitlines():
         line = BRACKET_RE.sub(" ", RECORD_ID_RE.sub(" ", raw_line))
+        if CASUAL_DECISION_RE.search(LINE_MARK_RE.sub("", line).replace("**", "").strip()):
+            raise AnswerRejected(REJECT_RECOMMENDATION, "casual_decision")
+        report = wording_report(raw_line)
         decision = DECISION_WORD_RE.search(line) or CLAIM_DECISION_RE.search(line)
-        if decision and not plain_status_line(line, status):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
-        if unmigrated and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line)):
-            raise AnswerRejected(REJECT_AMOUNT)
+        if decision and not report and not plain_status_line(line, status):
+            raise AnswerRejected(REJECT_RECOMMENDATION, "decision_word")
+        if (
+            unmigrated
+            and COVERAGE_ABSENT_RE.search(INSURED_PERSON_RE.sub("the person", line))
+            and not exclusion_report(raw_line)
+        ):
+            raise AnswerRejected(REJECT_AMOUNT, "coverage_absent")
         if not figures(line):
             continue
-        if AMOUNT_PRESENTED_RE.search(line):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
+        if not report and AMOUNT_PRESENTED_RE.search(line):
+            raise AnswerRejected(REJECT_RECOMMENDATION, "figure_offered")
         if has_money(line) and JUDGEMENT_RE.search(line):
-            raise AnswerRejected(REJECT_RECOMMENDATION)
-        if unmigrated and COVERAGE_WORD_RE.search(line):
-            raise AnswerRejected(REJECT_AMOUNT)
+            raise AnswerRejected(REJECT_RECOMMENDATION, "figure_judged")
+        if unmigrated and COVERAGE_WORD_RE.search(line) and not (report and only_durations(line)):
+            raise AnswerRejected(REJECT_AMOUNT, "figure_unmigrated")
+        if unmigrated and has_money(line) and POLICY_DOCUMENT_RE.search(raw_line):
+            raise AnswerRejected(REJECT_AMOUNT, "figure_unmigrated")
 
 
 def check_model_answer(
@@ -633,7 +769,7 @@ def check_model_answer(
       whole answer.
     """
     if RECOMMENDATION_RE.search(text):
-        raise AnswerRejected(REJECT_RECOMMENDATION)
+        raise AnswerRejected(REJECT_RECOMMENDATION, "recommendation")
     if view is None:
         view = coverage_view(claim["coverage_snapshot"])
     unmigrated = unmigrated_coverage(view)
@@ -702,7 +838,7 @@ def build_claim_summary(
         # No gateway call is made, so nothing here comes from a model.
         about, model, cost, reason = (), "none", 0.0, "no_evidence"
     elif isinstance(gateway, DeterministicSummaryGateway):
-        # The app starts with the local gateway only when no Bedrock key is set.
+        # The app starts with the local gateway only when no gateway key is set.
         reason = "no_key"
         try:
             about, model, cost, _ = _evidence_lines(claim, gateway)

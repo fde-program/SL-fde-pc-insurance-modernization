@@ -13,7 +13,41 @@ from app.modernization.contracts import (
 )
 from app.repositories import Repositories
 
-TOKEN_RE = re.compile(r"[a-z0-9]{3,}")
+WORD_RE = re.compile(r"[a-z0-9]{2,}")
+# Too common to say what a question is about. "jvm" starts every record number.
+COMMON_WORDS = frozenset(
+    "about after all also am an and any are as at be because been before being but by can could"
+    " did do does doing don for from get got had has have he her him his how if in into is isn it"
+    " its just ll me my myself no not of off on or our out re say says she should so some than"
+    " that the their them then there these they this those to too up us ve was we were what when"
+    " where which while who whom why will with would yes you your yourself jvm".split()
+)
+
+
+def search_terms(query: str) -> set[str]:
+    return {_singular(word) for word in set(WORD_RE.findall(query.lower())) - COMMON_WORDS}
+
+
+def _singular(word: str) -> str:
+    """Undo a simple plural, so "deductible" and "deductibles" are the same whole word."""
+    if len(word) > 4 and word.endswith("ies"):
+        return f"{word[:-3]}y"
+    if len(word) > 4 and word.endswith(("sses", "shes", "ches", "xes", "zes")):
+        return word[:-2]
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
+def word_score(terms: set[str], text: str) -> float:
+    """Share of the terms found in the text as whole words, never as part of a longer one.
+
+    ``terms`` come from ``search_terms``. A simple plural counts as the same word.
+    """
+    if not terms:
+        return 0.0
+    words = {_singular(word) for word in WORD_RE.findall(text.lower())}
+    return len(terms & words) / len(terms)
 
 
 class DeterministicSummaryGateway:
@@ -36,10 +70,12 @@ class DeterministicSummaryGateway:
 
 @dataclass(slots=True)
 class KeywordEvidenceRetriever(EvidenceRetriever):
+    """The starter's evidence-only baseline. The app itself uses ``ClaimSearch``."""
+
     repositories: Repositories
 
     def search(self, claim_number: str, query: str, *, limit: int = 5) -> list[RetrievalHit]:
-        terms = set(TOKEN_RE.findall(query.lower()))
+        terms = search_terms(query)
         if not terms:
             return []
         claim = self.repositories.get_claim(claim_number)
@@ -47,9 +83,10 @@ class KeywordEvidenceRetriever(EvidenceRetriever):
             return []
         ranked: list[RetrievalHit] = []
         for evidence in claim["evidence"]:
-            haystack = f"{evidence['title']} {evidence['category']} {evidence['body']}".lower()
-            overlap = sum(1 for term in terms if term in haystack)
-            if overlap == 0:
+            score = word_score(
+                terms, f"{evidence['title']} {evidence['category']} {evidence['body']}"
+            )
+            if score == 0:
                 continue
             excerpt = evidence["body"][:180]
             ranked.append(
@@ -57,7 +94,7 @@ class KeywordEvidenceRetriever(EvidenceRetriever):
                     evidence_number=evidence["evidence_number"],
                     title=evidence["title"],
                     excerpt=excerpt,
-                    score=round(overlap / len(terms), 3),
+                    score=round(score, 3),
                 )
             )
         return sorted(ranked, key=lambda item: (-item.score, item.evidence_number))[:limit]

@@ -71,12 +71,17 @@ See ADR 0005; the ledger file is a broker stand-in, not Kafka.
 
 ## Claim summary model (optional)
 
-The claim page summary uses Amazon Bedrock only when a key is present:
+The claim page summary uses Amazon Bedrock, through the FDE gateway, only
+when a key is present. `uv run python run.py` reads these from the git-ignored
+`.env` file in the repo root; a value already set in the shell wins:
 
 | Variable | Meaning |
 | --- | --- |
-| `AWS_BEARER_TOKEN_BEDROCK` | Bedrock API key, sent as a Bearer token. Set it in your shell or secret store only, never in the repo, a log, or a chat. |
-| `AWS_REGION` | Bedrock region; defaults to `us-east-1`. |
+| `FDE_GATEWAY_BASE_URL` | The gateway's HTTPS address. Calls go to `/bedrock/model/<model ID>/converse` under it. |
+| `FDE_GATEWAY_KEY` | FDE gateway key, sent as a Bearer token. Keep it in `.env` only, never in a commit, a log, or a chat. |
+
+The app does not use `AWS_BEARER_TOKEN_BEDROCK`, so an old AWS key is never sent
+to the gateway.
 
 The model is `us.amazon.nova-lite-v1:0` through the Converse API, with a
 timeout of about 8 seconds. Without the key, the labeled local fallback runs and
@@ -97,32 +102,100 @@ claim_question claim=JVM-CL-260014 model=keyword-retriever cost_usd=0.000000 fal
 
 With a key, `model` is the Bedrock model and `cost_usd` the estimated cost, as above.
 
+Each search (one per question, and one per call to the retrieval endpoint) writes
+one line on the `app.claim_search` logger:
+
+```text
+claim_search claim=JVM-CL-260014 mode=meaning cost_usd=0.00000020 reason=none
+```
+
+`mode` is `meaning` (Titan Text Embeddings V2 through the FDE gateway) or `words`
+(whole-word matching, not AI); `reason` says why words were used. The first search
+on a claim embeds its notes and policy passages, so it costs more and takes longer.
+After that only the question, and any new or changed record, is embedded. The
+vectors are in `.local/embeddings.db`, which can be deleted at any time.
+
+The FDE gateway limits how fast calls can be sent. A claim's first search sends
+about 25 at once and can go over that limit: it then shows word matches with
+`reason=http_error`. What was embedded is kept, so asking again after a minute
+picks up where it stopped. To avoid that, embed the records ahead of time.
+
+### Before a demo
+
+```bash
+uv run python -m scripts.embed_claims
+```
+
+This embeds the evidence notes and policy passages of every claim in the local
+database, one call every 4 seconds, and waits when the gateway asks it to. It
+needs the FDE gateway key in `.env`. Allow about 10 minutes the first time;
+records already in `.local/embeddings.db` are skipped, so a rerun takes seconds.
+You can stop it and run it again: it carries on where it left off. It prints
+claim numbers, counts and cost only.
+
+Run it again after adding claims or evidence, changing policy documents, or
+deleting the cache file. Resetting the database doesn't clear the cache.
+
+### Caller-worded cases
+
+```bash
+uv run python -m scripts.caller_cases                    # no key: word matches
+uv run --env-file .env python -m scripts.caller_cases    # with the FDE gateway key
+```
+
+This asks every question in `training/evaluation/caller_cases.json` and prints one
+line per case: PASS or MISS, the search mode, what came back first, the rank of
+each expected section, and why a MISS missed. Totals come last. It runs apart from
+the tests, in a throwaway database. A MISS is a finding and leaves the exit code at
+0; a figure shown on a claim with unmigrated coverage fails the run with exit code 1,
+unless it is a labelled quote of its one cited passage or in the labelled wording listed
+under the answer (ticket 9).
+
+The script never loads `.env` itself, so a plain run makes no paid call. With the
+key it makes one model call and one question embedding per case, waits 4 seconds
+before each call, and waits and retries when the gateway says it is too busy; the first run also embeds the documents that aren't in
+`.local/embeddings.db` yet. `--only item-01 water-02` runs just those cases. The totals end with the estimated cost
+of every model and embedding call the run made, from the prices in
+`app/modernization/bedrock.py`; check it against the key's daily spending limit.
+
+For a rejected answer the line names each check that failed, what the line cited and,
+for policy wording, why it was not a plain report, for example
+`applies_to_loss/policy/names_this_claim`. These are fixed codes: the answer itself is
+never printed. PASS doesn't mean an AI answer is right: read the answer.
+Review notes and decisions on each MISS are in
+[ticket 7b](tickets/week2-07b-caller-report.md#misses-and-decisions).
+
+### Why the fallback ran
+
 `reason` says why the fallback ran, as a short code and never the answer text:
 
 | Reason | Meaning |
 | --- | --- |
 | `none` | The model's answer passed the checks and is shown. |
-| `no_key` | No Bedrock key was set when the app started (or it has since been removed). |
+| `no_key` | No FDE gateway key was set when the app started (or it has since been removed). |
+| `no_gateway` | There is a key, but `FDE_GATEWAY_BASE_URL` is missing or is not an HTTPS address. Nothing was sent. |
 | `timeout` | Bedrock did not answer within about 8 seconds. |
-| `http_error` | Bedrock refused the call (for example HTTP 403 for an expired key) or could not be reached. |
+| `http_error` | The gateway or Bedrock refused the call (for example an expired key) or could not be reached. |
 | `truncated` | Bedrock stopped at the output token limit (`stopReason` `max_tokens`), so the answer may be cut off mid-line; none of it is read. |
 | `stopped` | Bedrock stopped for any other reason than finishing (`stopReason` not `end_turn` or `stop_sequence`, for example a guardrail or content filter); none of the answer is read. |
 | `empty` | Bedrock answered with no text. |
 | `uncited` | The answer had no line citing a record on this claim. |
-| `recommendation` | The answer used a decision or payment word outside a plain statement of the claim's own recorded status (for example "the evidence supports approval"), offered a figure as the claim's amount, or judged an amount (for example "reasonable" or "worth"). |
+| `recommendation` | The answer gave a casual all-clear ("you're fine", "no problem"), used a decision or payment word outside a plain statement of the claim's own recorded status (for example "the evidence supports approval"), offered a figure as the claim's amount, or judged an amount (for example "reasonable" or "worth"). |
 | `unsupported_amount` | The answer stated a figure its cited source does not hold, stated money without reporting it as its source's estimate, quote, invoice, receipt, listing or total (or a limit or deductible citing the coverage snapshot), or, on coverage that was not migrated, gave a coverage figure or said the loss is not covered. |
+| `misquoted` | Ask about this claim only: a line citing a policy passage didn't quote it word for word in quotation marks (`not_quoted`), quoted words the cited passage doesn't hold (`quote_not_in_passage`), or added more than a short lead-in to its quote (`words_outside_quote`). Ticket 10. |
 | `no_evidence` | Summary only: the claim has no evidence, so no model was called. |
 | `error` | Bedrock's response could not be read (not JSON, or no `stopReason` or answer text), or the local baseline itself failed. |
 | `internal_error` | A fault in this application rather than the model, such as a broken output check. A WARNING line on the same logger names the exception type only (for example `model answer fell back on an unexpected KeyError`), never its message. |
 
 A non-zero `cost_usd` with `fallback=True` means Bedrock answered and was paid for, and the output checks rejected the answer; `reason` says which check.
 
-Both loggers print at INFO when the app is started with `uv run python run.py`.
+All three loggers print at INFO when the app is started with `uv run python run.py`.
 A question re-renders the claim page, so it also rebuilds the summary: two model
-calls per question until summaries are cached.
+calls and one embedding call per question until summaries are cached.
 
 Cost is estimated from the token counts Bedrock returns, using the per-1,000-token
-prices in `app/modernization/bedrock.py`. Confirm those against the current
+prices in `app/modernization/bedrock.py`. The embedding price there records its
+region and the date it was checked. Confirm the summary model's prices against the current
 Bedrock pricing page for your region before reporting spend.
 
 ## Reset
