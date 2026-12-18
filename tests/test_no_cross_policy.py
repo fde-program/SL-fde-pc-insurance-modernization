@@ -16,6 +16,7 @@ import hashlib
 import html
 import importlib
 import inspect
+import logging
 import math
 import pkgutil
 import re
@@ -26,12 +27,13 @@ from fastapi.testclient import TestClient
 
 import app as app_package
 from app.config import Settings
-from app.db import transaction
+from app.db import connect, transaction
 from app.main import create_app
 from app.modernization.bedrock import Embedding
 from app.modernization.claim_document import document_for_claim
 from app.modernization.claim_question import FEATURE
 from app.modernization.claim_search import ClaimSearch
+from app.modernization.claim_summary import redact
 from app.modernization.contracts import EvidenceRetriever, ModelResult, RetrievalHit
 from app.modernization.local_baseline import KeywordEvidenceRetriever
 from app.modernization.policy_documents import (
@@ -331,6 +333,106 @@ def test_ask_fallback_view_shows_only_the_claims_own_records(
     section = ask(searching_client, claim_number, question)
     assert "not AI" in section  # The fallback view, not a model answer.
     assert_names_only_own_records(section, searching_app.state.repositories.get_claim(claim_number))
+
+
+# No other policyholder goes to a gateway or a log (PR #13 review).
+
+OTHER_HOLDER = next(policy for policy in POLICIES if policy[0] == "JVM-HO-17254")
+OTHER_SURNAME = OTHER_HOLDER[1].split()[-1]
+OTHER_ADDRESS = OTHER_HOLDER[2]
+OTHER_PERSON_QUESTIONS = {
+    "other-insured": QUESTIONS["other-insured"],
+    "other-surname": f"Did Ms. {OTHER_SURNAME} report roof damage too?",
+    "other-address": f"Is {OTHER_ADDRESS} covered by this policy?",
+    "other-street-line": f"Was the tree at {OTHER_ADDRESS.split(',')[0].lower()} the same one?",
+    "crowded-holder": "What did Sample Holder at 1 Sample Street say?",
+}
+NAME_PART_RE = re.compile(r"[\s,\-]+")
+
+
+def every_policyholder(app):
+    """Read straight from the database, not through the code under test."""
+    with connect(app.state.settings.database_path) as connection:
+        rows = connection.execute("SELECT holder_name, property_address FROM policies")
+        return [(row["holder_name"], row["property_address"]) for row in rows]
+
+
+def policyholder_leaks(text, people, *, name_parts=True):
+    """Every policyholder's name, name part (three letters or more) or address in ``text``."""
+    lowered = text.lower()
+    found = set()
+    for name, address in people:
+        for value in (name, address, address.split(",", 1)[0]):
+            if len(value.strip()) >= 4 and value.strip().lower() in lowered:
+                found.add(value.strip())
+        for part in (p.strip(".'") for p in NAME_PART_RE.split(name)) if name_parts else ():
+            if len(part) >= 3 and re.search(rf"(?<!\w){re.escape(part)}(?!\w)", text, re.I):
+                found.add(part)
+    return sorted(found)
+
+
+class RecordingEmbedder(OtherPolicyFirstEmbedder):
+    def __init__(self):
+        self.texts = []
+
+    def embed(self, text):
+        self.texts.append(text)
+        return super().embed(text)
+
+
+@pytest.mark.parametrize("question", OTHER_PERSON_QUESTIONS.values(), ids=OTHER_PERSON_QUESTIONS)
+def test_the_embedding_service_is_given_no_policyholder(crowded_app, question, caplog):
+    people = every_policyholder(crowded_app)
+    assert policyholder_leaks(question, people)  # The question does name someone.
+    embedder = RecordingEmbedder()
+    search = build_claim_search(crowded_app, embedder)
+    caplog.set_level(logging.DEBUG)
+    for claim_number in SEEDED:
+        embedder.texts.clear()
+        assert search.find(claim_number, question).mode == "meaning"
+        sent_question = embedder.texts[0]  # The question is embedded first.
+        assert not policyholder_leaks(sent_question, people), claim_number
+        # The other records embedded carry no full name or address of anyone either.
+        for text in embedder.texts[1:]:
+            assert not policyholder_leaks(text, people, name_parts=False), claim_number
+    assert not policyholder_leaks(caplog.text, people)
+
+
+@pytest.mark.parametrize("question", OTHER_PERSON_QUESTIONS.values(), ids=OTHER_PERSON_QUESTIONS)
+def test_the_model_is_given_no_policyholder(
+    searching_client, searching_app, monkeypatch, question, caplog
+):
+    class Recorder:
+        def __init__(self):
+            self.inputs = []
+
+        def complete(self, request):
+            if request.feature == FEATURE:
+                self.inputs.append(request.input_text)
+            return ModelResult("fake", "fake", "", 1, 1, 0.0, False)
+
+    people = every_policyholder(searching_app)
+    recorder = Recorder()
+    monkeypatch.setattr(searching_app.state, "model_gateway", recorder)
+    caplog.set_level(logging.DEBUG)
+    for claim_number in SEEDED:
+        ask(searching_client, claim_number, question)
+        sent = recorder.inputs.pop()
+        (asked,) = [line for line in sent.splitlines() if line.startswith("Question: ")]
+        assert not policyholder_leaks(asked, people), claim_number
+        assert not policyholder_leaks(sent, people, name_parts=False), claim_number
+    assert not policyholder_leaks(caplog.text, people)
+
+
+def test_masking_only_this_claims_holder_would_be_caught(crowded_app):
+    """The check bites: the redaction before the fix leaves the other insured in place."""
+    people = every_policyholder(crowded_app)
+    claim = crowded_app.state.repositories.get_claim("JVM-CL-260014")
+    for question in OTHER_PERSON_QUESTIONS.values():
+        assert policyholder_leaks(redact(question, claim), people)
+        assert not policyholder_leaks(
+            redact(question, claim, crowded_app.state.repositories.policyholders()), people
+        )
 
 
 def test_the_model_is_given_only_the_claims_own_records(

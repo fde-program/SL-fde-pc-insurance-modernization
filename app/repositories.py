@@ -63,6 +63,15 @@ class Repositories:
             ).fetchall()
         return [self._policy(row) for row in rows]
 
+    def policyholders(self) -> list[dict[str, str]]:
+        """Every policyholder's name and property address, to mask them out of a question
+        before it goes to a gateway. Never shown, sent or logged."""
+        with connect(self.database_path) as connection:
+            rows = connection.execute(
+                "SELECT holder_name, property_address FROM policies ORDER BY policy_number"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def get_policy(self, policy_number: str) -> dict[str, Any] | None:
         with connect(self.database_path) as connection:
             row = connection.execute(

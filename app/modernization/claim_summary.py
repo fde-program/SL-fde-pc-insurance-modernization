@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 
 from app.legacy.coverage import CoverageLine, CoverageView, coverage_view
@@ -343,18 +344,53 @@ def _outside_masks(text: str, pattern: re.Pattern[str], mask: str) -> str:
     return "".join(p if i % 2 else pattern.sub(mask, p) for i, p in enumerate(pieces))
 
 
-def redact(text: str, claim: dict[str, Any]) -> str:
-    """Remove the policyholder's name or any part of it, address and AS400-* references."""
-    cleaned = CASE_REF_RE.sub(CASE_REF_MASK, text)
-    address = (claim.get("property_address") or "").strip()
+_Person = tuple[str, str]  # (holder name, property address)
+
+
+def _person(record: Mapping[str, Any]) -> _Person:
+    return (
+        (record.get("holder_name") or "").strip(),
+        (record.get("property_address") or "").strip(),
+    )
+
+
+def _any_of(values: Iterable[str]) -> re.Pattern[str] | None:
+    """One pattern for all the values, longest first, so a longer one is never cut short."""
+    ordered = sorted(set(values), key=len, reverse=True)
+    if not ordered:
+        return None
+    return re.compile("|".join(map(re.escape, ordered)), re.IGNORECASE)
+
+
+@lru_cache(maxsize=8)
+def _people_patterns(
+    people: tuple[_Person, ...],
+) -> tuple[re.Pattern[str] | None, re.Pattern[str] | None, re.Pattern[str] | None]:
     # The street line alone (before the first comma) is also an address.
-    for value in (address, address.split(",", 1)[0].strip()):
-        if len(value) >= 4:
-            cleaned = re.sub(re.escape(value), ADDRESS_MASK, cleaned, flags=re.IGNORECASE)
-    name = (claim.get("holder_name") or "").strip()
-    if len(name) >= 4:
-        cleaned = re.sub(re.escape(name), NAME_MASK, cleaned, flags=re.IGNORECASE)
-    part_re = _name_part_re(name)
+    addresses = (
+        value
+        for _, address in people
+        for value in (address, address.split(",", 1)[0].strip())
+        if len(value) >= 4
+    )
+    names = (name for name, _ in people if len(name) >= 4)
+    return _any_of(addresses), _any_of(names), _name_part_re(" ".join(n for n, _ in people))
+
+
+def redact(text: str, claim: Mapping[str, Any], others: Iterable[Mapping[str, Any]] = ()) -> str:
+    """Remove the policyholder's name or any part of it, address and AS400-* references.
+
+    ``others`` are more people to mask the same way: a question goes to a gateway with
+    every known policyholder masked (``Repositories.policyholders()``), not only this
+    claim's, since it may name someone else.
+    """
+    people = tuple(dict.fromkeys(_person(record) for record in (claim, *others)))
+    address_re, name_re, part_re = _people_patterns(people)
+    cleaned = CASE_REF_RE.sub(CASE_REF_MASK, text)
+    if address_re is not None:
+        cleaned = address_re.sub(ADDRESS_MASK, cleaned)
+    if name_re is not None:
+        cleaned = name_re.sub(NAME_MASK, cleaned)
     if part_re is not None:
         cleaned = _outside_masks(cleaned, part_re, NAME_MASK)
     return cleaned

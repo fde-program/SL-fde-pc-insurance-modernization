@@ -47,7 +47,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -297,8 +297,14 @@ def question_input(
     view: CoverageView,
     question: str,
     passages: Sequence[RetrievalHit] = (),
+    *,
+    policyholders: Sequence[Mapping[str, Any]],
 ) -> str:
-    """Everything a model receives: no name, address, location or case reference."""
+    """Everything a model receives: no name, address, location or case reference.
+
+    The question is masked for every known policyholder (``policyholders``), not only this
+    claim's: it may name someone else (PR #13 review).
+    """
     return "\n".join(
         [
             model_input(claim),
@@ -319,7 +325,7 @@ def question_input(
             "Coverage snapshot:",
             coverage_text(view),
             "",
-            f"Question: {redact(question, claim)}",
+            f"Question: {redact(question, claim, policyholders)}",
         ]
     )
 
@@ -597,8 +603,14 @@ def answer_question(
     question: str,
     gateway: ModelGateway,
     retriever: EvidenceRetriever,
+    *,
+    policyholders: Sequence[Mapping[str, Any]],
 ) -> ClaimAnswer:
-    """Find the closest records, then answer from the model when it passes the checks."""
+    """Find the closest records, then answer from the model when it passes the checks.
+
+    ``policyholders`` is every known policyholder (``Repositories.policyholders()``),
+    masked out of the question before it goes to the model.
+    """
     found = _find(claim, question, retriever)
     passages = tuple(hit for hit in found.hits if hit.passage_id)
     model, cost = FALLBACK_MODEL, 0.0
@@ -612,7 +624,9 @@ def answer_question(
                 ModelRequest(
                     feature=FEATURE,
                     prompt_version=PROMPT_VERSION,
-                    input_text=question_input(claim, view, question, passages),
+                    input_text=question_input(
+                        claim, view, question, passages, policyholders=policyholders
+                    ),
                     max_output_units=MAX_OUTPUT_TOKENS,
                     metadata={"claim_number": claim["claim_number"]},
                     instructions=INSTRUCTIONS,

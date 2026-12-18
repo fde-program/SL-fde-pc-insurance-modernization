@@ -284,6 +284,7 @@ def ask_about_claim(
             cleaned,
             request.app.state.model_gateway,
             request.app.state.retriever,
+            policyholders=request.app.state.repositories.policyholders(),
         )
     except Exception:  # The answer is advisory; the claim page must always render.
         answer = None

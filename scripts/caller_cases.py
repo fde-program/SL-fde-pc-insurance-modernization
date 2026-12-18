@@ -296,7 +296,14 @@ def run_case(
     view = coverage_view(claim["coverage_snapshot"])
     document = document_for_claim(claim, policy_documents()).document
     ranked = RankedSearch(search)
-    answer = answer_question(claim, view, case["question"], gateway, ranked)
+    answer = answer_question(
+        claim,
+        view,
+        case["question"],
+        gateway,
+        ranked,
+        policyholders=search.repositories.policyholders(),
+    )
     hits = ranked.full.hits
     mode = ranked.full.mode
     if search.embedder is not None and ranked.full.reason != "none":
