@@ -18,6 +18,7 @@ from app.modernization.claim_document import (
     coverage_note,
 )
 from tests.conftest import choose_role
+from tests.test_claim_question import ScriptedGateway, ask
 
 MIGRATED = "JVM-CL-260014"
 MIGRATED_DOCUMENT = "JVM-DOC-HO-20481-2026"
@@ -81,3 +82,38 @@ def test_an_unknown_claim_gets_no_note(client):
     body = retrieval(client, "JVM-CL-000000")
     assert body["hits"] == []
     assert body["coverage_note"] is None
+
+
+# The "Closest" list under "Ask about this claim" carries the same notes (page only).
+
+BRANCH = "- A branch was seen on the garage roof. [JVM-EV-260042]"
+
+
+def closest_list(page: str) -> str:
+    return page.split("<h3>Closest", 1)[1].split("</section>", 1)[0]
+
+
+@pytest.mark.parametrize("answer", [None, BRANCH], ids=["no-key", "scripted-answer"])
+def test_the_closest_list_on_a_migrated_claim_carries_the_snapshot_note(client, app, answer):
+    gateway = ScriptedGateway(answer) if answer else None
+    if gateway:
+        app.state.model_gateway = gateway
+    page = ask(client, QUESTION, MIGRATED).text
+    listed = closest_list(page)
+    assert f"{MIGRATED_DOCUMENT}#" in listed
+    assert "$" in listed  # Still as printed: the note labels the amounts, it doesn't hide them.
+    assert f'<p class="constraint-note">{escape(SNAPSHOT_COVERAGE_NOTE)}</p>' in listed
+    assert "Any amount in this wording is as policy document" not in listed
+    if gateway:  # The note is for the page only: the model never gets it.
+        (request,) = gateway.questions
+        assert SNAPSHOT_COVERAGE_NOTE not in request.input_text
+
+
+def test_the_closest_list_on_the_unmigrated_claim_is_unchanged(client):
+    listed = closest_list(ask(client, QUESTION, UNMIGRATED).text)
+    assert f"{UNMIGRATED_DOCUMENT}#" in listed
+    assert (
+        f"Any amount in this wording is as policy document {UNMIGRATED_DOCUMENT} prints it: "
+        "not the recorded coverage; an adjuster checks it before use."
+    ) in listed
+    assert str(escape(SNAPSHOT_COVERAGE_NOTE)) not in listed

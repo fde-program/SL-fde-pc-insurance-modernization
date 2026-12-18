@@ -52,6 +52,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from app.legacy.coverage import CoverageView
+from app.modernization.claim_document import SNAPSHOT_COVERAGE_NOTE
 from app.modernization.claim_search import printed_amounts, without_amounts
 from app.modernization.claim_summary import (
     AMOUNT_PRESENTED_RE,
@@ -280,9 +281,13 @@ def _says_the_gap(lines: Sequence[AnswerLine]) -> bool:
 
 
 def _matches_note(view: CoverageView, matches: Sequence[RetrievalHit]) -> str:
-    """Label the wording listed on an unmigrated claim when it prints an amount."""
+    """Label the policy wording listed on the page (never sent to the model). On an
+    unmigrated claim, wording that prints an amount gets the document-amount note; on a
+    migrated claim, any listed passage gets the document page's snapshot note."""
+    if not unmigrated_coverage(view):
+        return SNAPSHOT_COVERAGE_NOTE if any(hit.passage_id for hit in matches) else ""
     printing = [hit for hit in matches if hit.passage_id and printed_amounts(hit.excerpt)]
-    if not unmigrated_coverage(view) or not printing:
+    if not printing:
         return ""
     return MATCH_AMOUNT_NOTE.format(document=printing[0].passage_id.split("#", 1)[0])
 
