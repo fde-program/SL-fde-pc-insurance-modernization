@@ -186,11 +186,47 @@ def test_misquote_names_only_the_rule(line, code):
 # The listed passages point to the full policy.
 
 
-def test_the_listed_passages_point_to_the_full_policy(client, app):
-    section = answer_section(ask(client, "Are my bikes covered?").text)
+UNMIGRATED = "JVM-CL-250902"
+UNMIGRATED_DOCUMENT = "JVM-DOC-HO-19307-2025"
+DOCUMENTS = (HOME_DOCUMENT, AUTO_DOCUMENT, UNMIGRATED_DOCUMENT)
+TREE_QUOTE = 'The policy says "damage caused by a tree, limb or branch ... is covered as windstorm"'
+BRANCH = "- A branch was seen on the garage roof. [JVM-EV-260042]"
+PART_D_QUOTE = (
+    'The policy says "When another driver is legally responsible, we may recover our '
+    'payment from them, and we return the deductible to you from what we recover"'
+)
+
+
+@pytest.mark.parametrize(
+    ("claim_number", "document", "question", "answer"),
+    [
+        (HOME, HOME_DOCUMENT, "Are my bikes covered?", BRANCH),
+        (HOME, HOME_DOCUMENT, "Is the tree damage covered?", f"- {TREE_QUOTE}. [{PERILS}]"),
+        (HOME, HOME_DOCUMENT, "Do I still pay the deductible?", BRANCH),
+        (AUTO, AUTO_DOCUMENT, "Do I still pay the deductible?", f"- {PART_D_QUOTE}. [{PART_D}]"),
+        (
+            UNMIGRATED,
+            UNMIGRATED_DOCUMENT,
+            "What is the dwelling limit?",
+            "- The records do not hold the dwelling limit. [COVERAGE]",
+        ),
+        (HOME, HOME_DOCUMENT, "Are my bikes covered?", None),
+    ],
+    ids=["home-bikes", "home-tree", "home-deductible", "auto-other-driver", "unmigrated", "no-key"],
+)
+def test_the_listed_passages_point_to_the_full_policy(
+    client, app, claim_number, document, question, answer
+):
+    if answer is not None:
+        app.state.model_gateway = ScriptedGateway(answer)
+    section = answer_section(ask(client, question, claim_number).text)
+    # A scripted answer is shown; with no key the labeled local fallback runs.
+    assert (ANSWER_FALLBACK_BANNER in section) == (answer is None)
     assert str(escape(FULL_POLICY_NOTE)) in section
     assert "Only the 5 closest passages are shown." in FULL_POLICY_NOTE
-    link = f'href="/claims/{HOME}/documents/{HOME_DOCUMENT}"'
     note = section.split("data-full-policy", 1)[1].split("</p>", 1)[0]
-    assert link in note
-    assert client.get(f"/claims/{HOME}/documents/{HOME_DOCUMENT}").status_code == 200
+    assert f'href="/claims/{claim_number}/documents/{document}"' in note
+    for other in DOCUMENTS:
+        if other != document:
+            assert other not in note
+    assert client.get(f"/claims/{claim_number}/documents/{document}").status_code == 200
