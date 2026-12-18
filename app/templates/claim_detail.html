@@ -31,6 +31,22 @@
   </div>
 </section>
 
+<section class="claim-summary" id="policy-document" aria-labelledby="policy-document-title" data-claim-document>
+  <div class="section-heading"><div><h2 id="policy-document-title">Policy document</h2><p>The policy as it stood on the loss date, {{ claim.incident_date }}. Coverage figures come only from the snapshot above.</p></div></div>
+  {% if document_choice is none %}
+  <p class="summary-empty">The policy document could not be looked up. The records on this page are unaffected.</p>
+  {% elif document_choice.document %}
+  <dl class="fact-grid fact-grid--compact">
+    <div><dt>Document</dt><dd><a href="/claims/{{ claim.claim_number }}/documents/{{ document_choice.document.document_id }}"><code>{{ document_choice.document.document_id }}</code></a></dd></div>
+    <div><dt>Policy term</dt><dd>{{ document_choice.document.term_start }} to {{ document_choice.document.term_end }}</dd></div>
+    <div><dt>Effective</dt><dd>{{ document_choice.document.effective_date }}</dd></div>
+    <div><dt>Form edition</dt><dd>{{ document_choice.document.form_edition }}</dd></div>
+  </dl>
+  {% else %}
+  <p class="summary-empty">{{ document_choice.message }}</p>
+  {% endif %}
+</section>
+
 <section class="claim-summary" aria-labelledby="summary-title" data-claim-summary>
   <div class="section-heading"><div><h2 id="summary-title">Claim summary</h2><p>Each line links to the record it comes from. The summary never recommends a decision or an amount; people decide claims.</p></div></div>
   {% if claim_summary is none or claim_summary.fallback_used %}<p class="summary-banner" role="status">{{ summary_banner }}</p>{% endif %}
@@ -57,14 +73,23 @@
   <div class="question-answer" aria-live="polite">
     <p class="question-asked"><strong>You asked:</strong> {{ question }}</p>
     {% if claim_answer is not none and not claim_answer.fallback_used %}
-    <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="#{{ source.source_id }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
+    <ul>{% for line in claim_answer.lines %}<li>{{ line.text }}{% if line.note %} <strong class="document-amount-note">({{ line.note }})</strong>{% endif %}{% for source in line.sources %} <a class="summary-cite" href="{{ source.href }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
     {% else %}
     <p class="summary-banner" role="status">{{ answer_banner }}</p>
-    {% if claim_answer is not none and claim_answer.matches %}
-    <ul>{% for hit in claim_answer.matches %}<li><a class="summary-cite" href="#{{ hit.evidence_number }}">{{ hit.evidence_number }}</a> {{ hit.title }}: {{ hit.excerpt }}</li>{% endfor %}</ul>
-    {% else %}
-    <p class="summary-empty">No evidence notes matched your question.</p>
     {% endif %}
+    {% if claim_answer is not none and claim_answer.coverage_gaps %}
+    <h3>Not in these records</h3>
+    <ul>{% for line in claim_answer.coverage_gaps %}<li>{{ line.text }}{% for source in line.sources %} <a class="summary-cite" href="#{{ source.source_id }}">{{ source.label }}</a>{% endfor %}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if claim_answer is none or claim_answer.search_mode != 'meaning' %}<p class="summary-banner" role="status">{{ search_banner }}</p>{% endif %}
+    {% if claim_answer is not none and claim_answer.matches %}
+    <h3>{% if claim_answer.fallback_used %}Closest records{% else %}Closest policy wording{% endif %}</h3>
+    <p class="summary-empty">Shown as written. Whether the wording applies to this loss is for a person to decide.</p>
+    {% if claim_answer.matches_note %}<p class="constraint-note">{{ claim_answer.matches_note }}</p>{% endif %}
+    <ul>{% for hit in claim_answer.matches %}<li>{% if hit.passage_id %}<a class="summary-cite" href="/claims/{{ claim.claim_number }}/documents/{{ hit.passage_id }}">{{ hit.passage_id.split("#")[0] }}, {{ hit.title }}</a><details><summary>Show the wording</summary><p class="passage-text">{{ hit.excerpt }}</p></details>{% else %}<a class="summary-cite" href="#{{ hit.evidence_number }}">{{ hit.evidence_number }}</a> {{ hit.title }}: {{ hit.excerpt }}{% endif %}</li>{% endfor %}</ul>
+    {% if document_choice and document_choice.document and claim_answer.matches | selectattr('passage_id') | list %}<p class="constraint-note" data-full-policy>{{ full_policy_note }} <a href="/claims/{{ claim.claim_number }}/documents/{{ document_choice.document.document_id }}">Open the full policy, <code>{{ document_choice.document.document_id }}</code></a></p>{% endif %}
+    {% else %}
+    <p class="summary-empty">No {% if claim_answer is none or claim_answer.fallback_used %}evidence notes or {% endif %}policy wording matched your question.</p>
     {% endif %}
   </div>
   {% endif %}
