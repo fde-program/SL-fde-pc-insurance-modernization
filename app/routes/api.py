@@ -4,6 +4,9 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.auth import require_permission
 from app.domain import Permission
+from app.legacy.coverage import coverage_view
+from app.modernization.claim_document import coverage_note
+from app.modernization.claim_summary import unmigrated_coverage
 from app.modernization.local_baseline import relationship_export
 
 router = APIRouter(prefix="/api")
@@ -37,12 +40,20 @@ def claim(request: Request, claim_number: str):
 def retrieval(request: Request, claim_number: str, q: str = Query(min_length=2, max_length=200)):
     require_permission(request, Permission.VIEW_CLAIM)
     outcome = request.app.state.retriever.find(claim_number, q)
+    item = request.app.state.repositories.get_claim(claim_number)
     return {
         "mode": outcome.mode,
         "reason": outcome.reason,
         "limitations": (
             "Searches only this claim's evidence notes and the one policy document chosen for "
             "its loss date. Results are the closest records, not an answer or a decision."
+        ),
+        # Policy passages are as printed, as on the document page; this says what their
+        # amounts are not (docs/adr/0006). None when there is no such claim.
+        "coverage_note": (
+            None
+            if item is None
+            else coverage_note(unmigrated_coverage(coverage_view(item["coverage_snapshot"])))
         ),
         "hits": [
             {

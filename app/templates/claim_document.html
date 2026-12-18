@@ -10,7 +10,7 @@
   <div><dt>Effective</dt><dd>{{ document.effective_date }}</dd></div>
   <div><dt>Form edition</dt><dd>{{ document.form_edition }}</dd></div>
 </dl>
-<p class="constraint-note">{% if document_amounts %}This claim's limit or deductible was not migrated, and its coverage record holds no figure for it. Any amount below is as this document prints it: not the recorded coverage; an adjuster checks it before use.{% else %}Coverage figures for this claim come only from its frozen coverage snapshot, not from this document.{% endif %} Whether the wording applies to the loss is for a person to decide.</p>
+<p class="constraint-note">{{ coverage_note }} Whether the wording applies to the loss is for a person to decide.</p>
 {% for passage in passages %}
 <section class="policy-passage" id="{{ passage.passage_id.split('#')[1] }}" aria-labelledby="passage-title-{{ loop.index }}">
   <h2 id="passage-title-{{ loop.index }}">{{ passage.title }}</h2>

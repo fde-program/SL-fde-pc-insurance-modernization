@@ -21,6 +21,25 @@ UNCLEAR_MESSAGE = (
     "of them says it replaces the others, so none is used."
 )
 
+# What a claim's document page and retrieval API say about the amounts a document prints
+# (docs/adr/0006): shown as printed, but never the claim's coverage.
+UNMIGRATED_COVERAGE_NOTE = (
+    "This claim's limit or deductible was not migrated, and its coverage record holds no "
+    "figure for it. Any amount below is as this document prints it: not the recorded "
+    "coverage; an adjuster checks it before use."
+)
+SNAPSHOT_COVERAGE_NOTE = (
+    "Coverage figures for this claim come only from its frozen coverage snapshot, not from "
+    "this document."
+)
+
+
+def coverage_note(unmigrated: bool) -> str:
+    """The note on a claim's printed policy amounts: ``unmigrated`` when a limit or
+    deductible on the claim was not migrated."""
+    return UNMIGRATED_COVERAGE_NOTE if unmigrated else SNAPSHOT_COVERAGE_NOTE
+
+
 # Dated 2027 and either scheduled changes or wrong dates. Held until Dana answers open
 # question 2 (docs/week2/spec.md); without this they would start to apply in 2027.
 HELD_DOCUMENT_IDS = frozenset(

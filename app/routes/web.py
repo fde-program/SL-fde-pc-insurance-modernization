@@ -15,7 +15,7 @@ from app.auth import (
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
-from app.modernization.claim_document import document_for_claim
+from app.modernization.claim_document import coverage_note, document_for_claim
 from app.modernization.claim_question import (
     ANSWER_FALLBACK_BANNER,
     FULL_POLICY_NOTE,
@@ -253,7 +253,9 @@ def claim_policy_document(request: Request, claim_number: str, document_id: str)
             claim_number=claim["claim_number"],
             document=document,
             passages=shown_passages(document),
-            document_amounts=unmigrated_coverage(coverage_view(claim["coverage_snapshot"])),
+            coverage_note=coverage_note(
+                unmigrated_coverage(coverage_view(claim["coverage_snapshot"]))
+            ),
         ),
     )
 
