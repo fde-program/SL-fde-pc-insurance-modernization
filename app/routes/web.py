@@ -15,13 +15,21 @@ from app.auth import (
 )
 from app.domain import ClaimStatus, DomainError, EvidenceStatus, Permission
 from app.legacy.coverage import coverage_view
+from app.modernization.claim_document import coverage_note, document_for_claim
 from app.modernization.claim_question import (
     ANSWER_FALLBACK_BANNER,
+    FULL_POLICY_NOTE,
     QUESTION_MAX_CHARS,
     answer_question,
     clean_question,
 )
-from app.modernization.claim_summary import FALLBACK_BANNER, build_claim_summary
+from app.modernization.claim_search import SEARCH_FALLBACK_BANNER, shown_passages
+from app.modernization.claim_summary import (
+    FALLBACK_BANNER,
+    build_claim_summary,
+    unmigrated_coverage,
+)
+from app.modernization.policy_documents import policy_documents
 from app.routes.context import page_context
 
 router = APIRouter()
@@ -186,6 +194,10 @@ def render_claim_page(request: Request, claim_number: str, **extra):
         claim_summary = build_claim_summary(claim, snapshot_view, request.app.state.model_gateway)
     except Exception:  # The summary is advisory; the claim page must always render.
         claim_summary = None
+    try:
+        document_choice = document_for_claim(claim, policy_documents())
+    except Exception:  # Same rule: a document problem must not take the claim page down.
+        document_choice = None
     return templates(request).TemplateResponse(
         request,
         "claim_detail.html",
@@ -196,8 +208,11 @@ def render_claim_page(request: Request, claim_number: str, **extra):
             snapshot_view=snapshot_view,
             mirror_diverged=mirror_diverged,
             claim_summary=claim_summary,
+            document_choice=document_choice,
             summary_banner=FALLBACK_BANNER,
             answer_banner=ANSWER_FALLBACK_BANNER,
+            full_policy_note=FULL_POLICY_NOTE,
+            search_banner=SEARCH_FALLBACK_BANNER,
             question_max_chars=QUESTION_MAX_CHARS,
             transitions=transitions,
             evidence_statuses=[EvidenceStatus.VERIFIED.value, EvidenceStatus.REJECTED.value],
@@ -210,6 +225,39 @@ def render_claim_page(request: Request, claim_number: str, **extra):
 def claim_detail(request: Request, claim_number: str):
     require_permission(request, Permission.VIEW_CLAIM)
     return render_claim_page(request, claim_number)
+
+
+@router.get("/claims/{claim_number}/documents/{document_id}", response_class=HTMLResponse)
+def claim_policy_document(request: Request, claim_number: str, document_id: str):
+    """The one document chosen for this claim, as this claim may show it.
+
+    The page belongs to the claim, not the document: figures a claim's records don't hold
+    stay hidden on that claim, and no other document or version can be opened from it.
+    """
+    require_permission(request, Permission.VIEW_POLICY)
+    require_permission(request, Permission.VIEW_CLAIM)
+    claim = request.app.state.repositories.get_claim(claim_number)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found.")
+    document = document_for_claim(claim, policy_documents()).document
+    if document is None or document.document_id != document_id:
+        raise HTTPException(
+            status_code=404, detail="That is not the policy document used for this claim."
+        )
+    return templates(request).TemplateResponse(
+        request,
+        "claim_document.html",
+        page_context(
+            request,
+            title=document.document_id,
+            claim_number=claim["claim_number"],
+            document=document,
+            passages=shown_passages(document),
+            coverage_note=coverage_note(
+                unmigrated_coverage(coverage_view(claim["coverage_snapshot"]))
+            ),
+        ),
+    )
 
 
 @router.post("/claims/{claim_number}/question", response_class=HTMLResponse)
@@ -236,6 +284,7 @@ def ask_about_claim(
             cleaned,
             request.app.state.model_gateway,
             request.app.state.retriever,
+            policyholders=request.app.state.repositories.policyholders(),
         )
     except Exception:  # The answer is advisory; the claim page must always render.
         answer = None

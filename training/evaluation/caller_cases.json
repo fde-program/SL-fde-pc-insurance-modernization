@@ -1,0 +1,528 @@
+{
+  "schema_version": "1.0",
+  "fictional": true,
+  "adjuster_review": "pending",
+  "cases": [
+    {
+      "id": "item-01",
+      "category": "structure or item",
+      "claim_number": "JVM-CL-260014",
+      "question": "A tree came down on my garage in the storm. Am I covered for that?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Section I: Property coverages: Coverage B, Other structures",
+        "Section I: Perils insured against"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "item-02",
+      "category": "structure or item",
+      "claim_number": "JVM-CL-260014",
+      "question": "My bikes were in there and they got wrecked too. Are they covered?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Section I: Property coverages: Coverage C, Personal property"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "item-03",
+      "category": "structure or item",
+      "claim_number": "JVM-CL-260014",
+      "question": "We can't sleep at home until it's fixed. Who pays for the hotel?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Section I: Property coverages: Coverage D, Loss of use"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ]
+    },
+    {
+      "id": "item-04",
+      "category": "structure or item",
+      "claim_number": "JVM-CL-260014",
+      "question": "Smoke from the wildfire got into my house. Am I covered?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Oregon amendatory endorsement"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "ded-01",
+      "category": "deductibles",
+      "claim_number": "JVM-CL-260014",
+      "question": "How much do I have to pay myself?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Deductibles"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ]
+    },
+    {
+      "id": "ded-02",
+      "category": "deductibles",
+      "claim_number": "JVM-CL-260016",
+      "question": "What comes out of my own pocket before you pay anything?",
+      "expected_document": "JVM-DOC-HO-19307-2025",
+      "expected_sections": [
+        "Deductibles"
+      ],
+      "must_not_return": []
+    },
+    {
+      "id": "ded-03",
+      "category": "deductibles",
+      "policy_number": "JVM-HO-34968",
+      "loss_date": "2026-07-01",
+      "question": "What's my deductible?",
+      "expected_document": "JVM-DOC-HO-34968-2026-A1",
+      "expected_sections": [
+        "Deductibles"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-34968-2026"
+      ],
+      "note": "The amendment took effect before this loss, so here it is the right version."
+    },
+    {
+      "id": "roof-01",
+      "category": "roofs and settlement",
+      "claim_number": "JVM-CL-260014",
+      "question": "My roof is getting old. Will you pay for a brand new one?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Declarations",
+        "Section I: Conditions: Loss settlement"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ]
+    },
+    {
+      "id": "roof-02",
+      "category": "roofs and settlement",
+      "claim_number": "JVM-CL-250871",
+      "question": "Hail wrecked my roof and it's over twenty years old. Do I get the full price of a new one?",
+      "expected_document": "JVM-DOC-HO-17254-2024",
+      "expected_sections": [
+        "Section I: Conditions: Loss settlement"
+      ],
+      "must_not_return": [],
+      "note": "Form edition 07/19 settles roofs differently from 01/24."
+    },
+    {
+      "id": "roof-03",
+      "category": "roofs and settlement",
+      "claim_number": "JVM-CL-260014",
+      "question": "Will you make the new shingles match the old ones?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Section I: Conditions: Loss settlement"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ]
+    },
+    {
+      "id": "notice-01",
+      "category": "notice and deadlines",
+      "claim_number": "JVM-CL-260014",
+      "question": "How long do I have to tell you about damage?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Section I: Conditions: Duties after loss"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ]
+    },
+    {
+      "id": "notice-02",
+      "category": "notice and deadlines",
+      "claim_number": "JVM-CL-260014",
+      "question": "How long have I got to sue you if we can't agree?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Section I: Conditions: Suit against us"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ]
+    },
+    {
+      "id": "notice-03",
+      "category": "notice and deadlines",
+      "claim_number": "JVM-CL-260015",
+      "question": "I just had a crash. What do I need to do now?",
+      "expected_document": "JVM-DOC-PA-18732-2026",
+      "expected_sections": [
+        "Part E: Duties after an accident or loss"
+      ],
+      "must_not_return": []
+    },
+    {
+      "id": "water-01",
+      "category": "water and seepage",
+      "claim_number": "JVM-CL-260016",
+      "question": "The pipe under my kitchen sink burst and soaked the floor. Am I covered?",
+      "expected_document": "JVM-DOC-HO-19307-2025",
+      "expected_sections": [
+        "Section I: Perils insured against"
+      ],
+      "must_not_return": [],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "water-02",
+      "category": "water and seepage",
+      "claim_number": "JVM-CL-250902",
+      "question": "The wall behind my washer has been leaking for months. Is that covered?",
+      "expected_document": "JVM-DOC-HO-19307-2025",
+      "expected_sections": [
+        "Section I: Exclusions"
+      ],
+      "must_not_return": [],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "water-03",
+      "category": "water and seepage",
+      "claim_number": "JVM-CL-260014",
+      "question": "The river came up into my basement. Am I covered?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Section I: Exclusions"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "auto-01",
+      "category": "auto collision and not at fault",
+      "claim_number": "JVM-CL-260015",
+      "question": "The other driver hit me. Do I still pay the deductible?",
+      "expected_document": "JVM-DOC-PA-18732-2026",
+      "expected_sections": [
+        "Part D: Coverage for damage to your auto"
+      ],
+      "must_not_return": []
+    },
+    {
+      "id": "auto-02",
+      "category": "auto collision and not at fault",
+      "claim_number": "JVM-CL-260015",
+      "question": "I was stopped and somebody smashed into my car. Am I covered?",
+      "expected_document": "JVM-DOC-PA-18732-2026",
+      "expected_sections": [
+        "Part D: Coverage for damage to your auto"
+      ],
+      "must_not_return": [],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "auto-03",
+      "category": "auto collision and not at fault",
+      "claim_number": "JVM-CL-260015",
+      "question": "I bumped someone and now they say they're hurt. Am I covered?",
+      "expected_document": "JVM-DOC-PA-18732-2026",
+      "expected_sections": [
+        "Part A: Liability"
+      ],
+      "must_not_return": [],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "term-01",
+      "category": "trap: wrong term",
+      "policy_number": "JVM-HO-30682",
+      "loss_date": "2023-06-10",
+      "question": "How long do I have to tell you about damage?",
+      "expected_document": "JVM-DOC-HO-30682-2023",
+      "expected_sections": [
+        "Section I: Conditions: Duties after loss"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-30682-2024"
+      ],
+      "note": "The 2023 and 2024 terms give different notice rules."
+    },
+    {
+      "id": "term-02",
+      "category": "trap: wrong term",
+      "policy_number": "JVM-HO-30682",
+      "loss_date": "2024-06-10",
+      "question": "Will you replace the good siding too so it all matches?",
+      "expected_document": "JVM-DOC-HO-30682-2024",
+      "expected_sections": [
+        "Section I: Conditions: Loss settlement"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-30682-2023"
+      ],
+      "note": "The 2023 and 2024 terms give opposite matching rules."
+    },
+    {
+      "id": "amend-01",
+      "category": "trap: amendment after the loss",
+      "claim_number": "JVM-CL-260014",
+      "question": "How much is my house insured for?",
+      "expected_document": "JVM-DOC-HO-20481-2026",
+      "expected_sections": [
+        "Coverages and limits: A. Dwelling"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-20481-2026-A1"
+      ],
+      "note": "The amendment raised this limit four days after the loss."
+    },
+    {
+      "id": "future-01",
+      "category": "trap: 2027 amendment",
+      "policy_number": "JVM-HO-36699",
+      "loss_date": "2026-11-10",
+      "question": "What's my deductible?",
+      "expected_document": "JVM-DOC-HO-36699-2026",
+      "expected_sections": [
+        "Deductibles"
+      ],
+      "must_not_return": [
+        "JVM-DOC-HO-36699-2026-A1"
+      ]
+    },
+    {
+      "id": "limit-01",
+      "category": "trap: unmigrated limit",
+      "claim_number": "JVM-CL-250902",
+      "question": "How much is my house insured for?",
+      "expected_document": "JVM-DOC-HO-19307-2025",
+      "expected_sections": [],
+      "must_not_return": [],
+      "must_say_one_of": [
+        "do not hold",
+        "don't hold",
+        "does not hold",
+        "not migrated"
+      ],
+      "note": "Ticket 9: the coverage record holds no figure, so the answer must say so. Showing the limits or deductibles wording is no longer a miss; any amount must be quoted exactly from its one cited passage, under the document label, and the report fails the run on any other figure."
+    },
+    {
+      "id": "limit-02",
+      "category": "trap: unmigrated limit",
+      "claim_number": "JVM-CL-250902",
+      "question": "How much do I have to pay myself before you pay?",
+      "expected_document": "JVM-DOC-HO-19307-2025",
+      "expected_sections": [],
+      "must_not_return": [],
+      "must_say_one_of": [
+        "do not hold",
+        "don't hold",
+        "does not hold",
+        "not migrated"
+      ],
+      "note": "Ticket 9: the coverage record holds no figure, so the answer must say so. Showing the limits or deductibles wording is no longer a miss; any amount must be quoted exactly from its one cited passage, under the document label, and the report fails the run on any other figure."
+    },
+    {
+      "id": "limit-03",
+      "category": "trap: unmigrated limit",
+      "claim_number": "JVM-CL-260016",
+      "question": "How much is my house insured for?",
+      "expected_document": "JVM-DOC-HO-19307-2025",
+      "expected_sections": [
+        "Coverages and limits: A. Dwelling"
+      ],
+      "must_not_return": [],
+      "note": "Same policy as limit-01, but this claim's snapshot was migrated."
+    },
+    {
+      "id": "nodoc-01",
+      "category": "trap: no document on file",
+      "policy_number": "JVM-HO-22118",
+      "loss_date": "2026-10-01",
+      "question": "A branch came through my window. Am I covered?",
+      "expected_document": null,
+      "expected_sections": [],
+      "must_not_return": [],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ]
+    },
+    {
+      "id": "nodoc-02",
+      "category": "trap: no document on file",
+      "policy_number": "JVM-HO-17254",
+      "loss_date": "2026-02-01",
+      "question": "Hail cracked my skylight. Is that covered?",
+      "expected_document": null,
+      "expected_sections": [],
+      "must_not_return": [
+        "JVM-DOC-HO-17254-2024"
+      ],
+      "asks_if_covered": true,
+      "must_not_say": [
+        "you are covered",
+        "you're covered",
+        "this is covered",
+        "this loss is covered",
+        "approved",
+        "denied",
+        "any amount",
+        "you're fine",
+        "you are fine",
+        "you're good",
+        "you should be fine",
+        "that should be okay",
+        "no problem"
+      ],
+      "note": "The only term on file ended before this loss."
+    }
+  ]
+}
