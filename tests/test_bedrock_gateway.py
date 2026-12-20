@@ -5,16 +5,22 @@ from __future__ import annotations
 import io
 import json
 import logging
+import ssl
 import urllib.error
+import urllib.request
 
 import pytest
 
 from app.config import Settings
 from app.main import create_app
 from app.modernization.bedrock import (
+    BASE_URL_ENV,
     KEY_ENV,
     BedrockConverseGateway,
     BedrockUnavailable,
+    _default_opener,
+    _NoRedirect,
+    _tls_context,
     estimate_cost_usd,
 )
 from app.modernization.claim_summary import FALLBACK_BANNER
@@ -23,8 +29,14 @@ from app.modernization.local_baseline import DeterministicSummaryGateway
 from tests.conftest import choose_role
 
 PLACEHOLDER = "unit-test-placeholder"
+BASE_URL = "https://gateway.invalid/team"
 MODEL_ID = "us.amazon.nova-lite-v1:0"
 CLAIM = "JVM-CL-260014"
+
+
+@pytest.fixture(autouse=True)
+def _fake_gateway_address(monkeypatch):
+    monkeypatch.setenv(BASE_URL_ENV, BASE_URL)
 
 
 def converse_body(
@@ -89,11 +101,12 @@ def test_request_is_a_converse_call_with_bearer_key_and_timeout(monkeypatch):
 
     sent, timeout = opener.calls[0]
     assert sent.full_url == (
-        "https://bedrock-runtime.us-east-1.amazonaws.com/model/us.amazon.nova-lite-v1%3A0/converse"
+        "https://gateway.invalid/team/bedrock/model/us.amazon.nova-lite-v1%3A0/converse"
     )
     assert sent.get_method() == "POST"
     assert sent.get_header("Authorization") == f"Bearer {PLACEHOLDER}"
     assert sent.get_header("Content-type") == "application/json"
+    assert sent.get_header("User-agent") == "claims-app-model-client/1.0"
     assert timeout == pytest.approx(8.0)
     body = json.loads(sent.data)
     assert body["system"] == [{"text": "Summarize the evidence."}]
@@ -114,12 +127,42 @@ def test_answer_text_tokens_and_cost_come_from_the_response(monkeypatch):
     assert estimate_cost_usd(1000, 1000) == pytest.approx(0.0003)
 
 
-def test_region_comes_from_aws_region_with_us_east_1_default(monkeypatch):
-    assert Settings.from_env().bedrock_region == "us-east-1"
-    monkeypatch.setenv("AWS_REGION", "us-west-2")
-    settings = Settings.from_env()
-    gateway = BedrockConverseGateway(region=settings.bedrock_region)
-    assert gateway.endpoint.startswith("https://bedrock-runtime.us-west-2.amazonaws.com/")
+def test_a_trailing_slash_on_the_gateway_address_is_fine(monkeypatch):
+    monkeypatch.setenv(BASE_URL_ENV, f" {BASE_URL}/ ")
+    assert BedrockConverseGateway().endpoint.startswith(f"{BASE_URL}/bedrock/model/")
+
+
+@pytest.mark.parametrize(
+    "address", ["", "http://gateway.invalid", "gateway.invalid", "https://", "https://[bad"]
+)
+def test_without_a_usable_https_address_nothing_is_sent(monkeypatch, address):
+    monkeypatch.setenv(KEY_ENV, PLACEHOLDER)
+    monkeypatch.setenv(BASE_URL_ENV, address)
+    opener = FakeOpener(converse_body("unused"))
+    with pytest.raises(BedrockUnavailable) as caught:
+        BedrockConverseGateway(opener=opener).complete(request())
+    assert caught.value.reason == "no_gateway"
+    assert opener.calls == []
+
+
+def test_an_old_aws_key_is_never_used_or_sent(monkeypatch):
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", PLACEHOLDER)
+    assert Settings.from_env().bedrock_enabled is False
+    opener = FakeOpener(converse_body("unused"))
+    with pytest.raises(BedrockUnavailable) as caught:
+        BedrockConverseGateway(opener=opener).complete(request())
+    assert caught.value.reason == "no_key"
+    assert opener.calls == []
+
+
+def test_the_real_connection_checks_certificates_and_refuses_redirects():
+    context = _tls_context()
+    assert context.verify_mode is ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    handlers = _default_opener().__self__.handlers
+    redirects = [h for h in handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
+    assert [type(h) for h in redirects] == [_NoRedirect]
+    assert redirects[0].redirect_request(None, None, 302, "Found", {}, "https://x.invalid") is None
 
 
 def test_app_uses_bedrock_only_when_the_key_is_set(monkeypatch, tmp_path):
@@ -162,6 +205,7 @@ def test_failures_raise_without_the_key_in_the_error(monkeypatch, error):
     for text in (str(caught.value), repr(caught.value), repr(gateway)):
         assert PLACEHOLDER not in text
         assert KEY_ENV not in text
+        assert BASE_URL not in text
     assert caught.value.__cause__ is None
 
 
@@ -210,6 +254,7 @@ def test_good_model_answer_is_shown_without_the_banner(client, app, monkeypatch,
     ]
     assert PLACEHOLDER not in caplog.text
     assert KEY_ENV not in caplog.text
+    assert BASE_URL not in caplog.text
     assert PLACEHOLDER not in page.text
 
 
